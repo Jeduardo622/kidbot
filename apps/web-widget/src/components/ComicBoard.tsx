@@ -21,6 +21,17 @@ const CONTINUE_FROM_MAX = 240;
 
 const artworkAltText = (imagePrompt: string) => `Story panel artwork: ${imagePrompt}`;
 
+// A generator may number titles within its own batch. The board owns their
+// position in the complete comic, including for narration and accessible headings.
+const scenePanels = (result: StoryResult, theme: string): StoryPanel[] =>
+  (result.panels ?? []).map((panel) => ({
+    ...panel,
+    title: panel.title
+      .replace(/^Panel \d+(?:\s*[:—–-]\s*|$)/i, '')
+      .replace(/\s+[—–-]\s*Panel \d+$/i, '')
+      .trim() || theme,
+  }));
+
 export const PanelArtwork = ({ panel }: { panel: StoryPanel }) => {
   const altText = artworkAltText(panel.imagePrompt);
   const imageUrl = panel.imageUrl;
@@ -67,6 +78,7 @@ export const ComicBoard = ({
   const standalone = useContext(ActivityTransport) !== null;
   const presentation = ageBandPresentation(sessionContext.ageBand);
   const [theme, setTheme] = useState('A brave turtle shares snacks');
+  const [storyTheme, setStoryTheme] = useState(theme);
   const [panelCount, setPanelCount] = useState(presentation.defaultPanels);
   const [panels, setPanels] = useState<StoryPanel[]>([]);
   const [blocked, setBlocked] = useState<string | undefined>();
@@ -104,7 +116,8 @@ export const ComicBoard = ({
     setContinuing(false);
     const outcome = await tool.run({ ...sessionContext, theme, panels: safePanelCount });
     if (outcome.kind === 'ok') {
-      setPanels(outcome.result.panels ?? []);
+      setStoryTheme(theme);
+      setPanels(scenePanels(outcome.result, theme));
     } else if (outcome.kind === 'blocked') {
       setBlocked(outcome.message);
     }
@@ -120,13 +133,14 @@ export const ComicBoard = ({
     setContinuing(true);
     const outcome = await tool.run({
       ...sessionContext,
-      theme,
+      theme: storyTheme,
       panels: CONTINUE_PANELS,
       continueFrom: last.caption.slice(0, CONTINUE_FROM_MAX),
     });
     setContinuing(false);
     if (outcome.kind === 'ok') {
-      setPanels((prev) => [...prev, ...(outcome.result.panels ?? [])]);
+      const newPanels = scenePanels(outcome.result, storyTheme);
+      setPanels((prev) => [...prev, ...newPanels]);
     } else if (outcome.kind === 'blocked') {
       setBlocked(outcome.message);
     }
@@ -139,14 +153,14 @@ export const ComicBoard = ({
       setSpeaking(false);
       return;
     }
-    const narration = panels.map((panel) => `${panel.title}. ${panel.caption}`).join(' ');
+    const narration = panels.map((panel, index) => `Panel ${index + 1}: ${panel.title}. ${panel.caption}`).join(' ');
     const started = speakText(narration, { persona: 'explorer', onEnd: () => setSpeaking(false) });
     setSpeaking(started);
   };
 
   const saveStory = () => {
     if (panels.length === 0 || !onSaveToScrapbook) return;
-    onSaveToScrapbook({ kind: 'story', title: theme, panels });
+    onSaveToScrapbook({ kind: 'story', title: storyTheme, panels });
     setSaved(true);
   };
 
@@ -214,7 +228,7 @@ export const ComicBoard = ({
             {panels.map((panel, index) => (
               <article key={`${index}-${panel.title}`} className="panel-card">
                 <PanelArtwork panel={panel} />
-                <h3>
+                <h3 aria-label={`Panel ${index + 1}: ${panel.title}`}>
                   <span className="panel-number" aria-hidden="true">{index + 1}</span> {panel.title}
                 </h3>
                 <p>{panel.caption}</p>

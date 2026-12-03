@@ -44,7 +44,62 @@ const buildPanelCaption = (
 export const storyModerationInput = (request: StoryRequest): string =>
   request.continueFrom ? `${request.theme}\n${request.continueFrom}` : request.theme;
 
+type Scene = readonly [title: string, caption: string];
+
+// These short scenes join the different adventures in a shared ending.
+const keepsakeScenes: Scene[] = [
+  ['A Pocket Book', 'How could they remember this day? They folded a sheet of paper into a tiny book.'],
+  ['The First Sketch', 'One friend drew their favorite moment on the first page. A crayon rolled away.'],
+  ['A Wiggly Line', 'The rolling crayon left a wiggly line. It looked just like the path they had taken!'],
+  ['Follow the Line', 'They followed the crayon line with a finger and drew a star where their adventure began.'],
+  ['A Missing Turn', 'One bend was missing from the map. They walked back together to look for it.'],
+  ['Three Pebbles', 'By the bend they found three striped pebbles. They drew three stripes on the map.'],
+  ['Turn the Page', 'A visitor traced the stripes and asked for a turn. The friends held the book open.'],
+  ['A Map Test', 'The visitor followed the map but stopped at the fork. Which way did the stripes point?'],
+  ['One Small Arrow', 'The friends added a bright arrow at the fork. This time the visitor knew just where to go.'],
+  ['Back Again', 'The visitor came back waving a leaf. Its shape matched the star on the first page.'],
+  ['A Leaf Print', 'They tucked the leaf under the paper and rubbed a crayon over it. A star appeared!'],
+  ['Room for Tomorrow', 'They signed the little book with star shapes and saved its last page for another adventure.'],
+];
+
+function continueLocalStory(theme: string, lastCaption: string, count: number): StoryPanel[] {
+  // Reuse a named lead when the premise introduces one ("Mira and Pip ...").
+  const lead = theme.match(/^(\p{Lu}\p{Ll}+(?: \p{Lu}\p{Ll}+)*) and\b/u)?.[1] ?? 'One friend';
+  const light = /\bfirefl(?:y|ies)\b/i.test(theme) ? 'a firefly' : 'a little light';
+  const openings: { cue: RegExp; scenes: Scene[] }[] = [
+    { cue: /\b(lanterns?|firefl(?:y|ies)|parade|glow)\b/i, scenes: [
+      ['Two Blinks', `${lead} held a lantern high. Across the bend, ${light} blinked twice.`],
+      ['An Answering Light', 'Two blinks answered from down the path. The friends followed the lights and caught up with the others.'],
+    ] },
+    { cue: /\b(seeds?|sprouts?|garden|planted)\b/i, scenes: [
+      ['A Green Tip', 'A green tip poked out of the soil. The friends marked its spot with a smooth stone.'],
+      ['A Morning Visitor', 'A ladybug landed on the stone, then climbed onto the new leaf. Everyone leaned in to see.'],
+    ] },
+    { cue: /\b(snacks?|picnic|berries|cookies?)\b/i, scenes: [
+      ['One Snack Left', 'One snack was left in the basket. The friends broke it into little pieces to share.'],
+      ['The Last Crumb', 'An ant lifted the last crumb. They watched it carry the crumb all the way home.'],
+    ] },
+  ];
+  const fallback: Scene[] = [
+    ['A Soft Tap', 'Tap, tap! A folded paper bird landed at their feet with a note under one wing.'],
+    ['Under the Wing', 'The note asked for a new wingtip. The friends fixed its fold, and the bird glided back.'],
+  ];
+  const opening = openings.find(({ scenes }) => scenes.some(([, caption]) => caption === lastCaption))
+    ?? openings.find(({ cue }) => cue.test(lastCaption))
+    ?? openings.find(({ cue }) => cue.test(theme));
+  const scenes = [...(opening?.scenes ?? fallback), ...keepsakeScenes];
+  // The last displayed caption is our cursor; the local demo stores no story history.
+  const start = scenes.findIndex(([, caption]) => caption === lastCaption) + 1;
+  return Array.from({ length: count }, (_, index) => {
+    const [title, caption] = scenes[(start + index) % scenes.length]!;
+    return { title, caption, imagePrompt: `${caption} Bright, friendly comic art.`, imageUrl: null };
+  });
+}
+
 const createPanels = (request: StoryRequest): StoryPanel[] => {
+  if (request.continueFrom) {
+    return continueLocalStory(request.theme, request.continueFrom, request.panels);
+  }
   const tone = kidTone(request.ageBand ?? '7-9');
   const prompts = [
     'gentle wide-angle view',

@@ -84,6 +84,41 @@ describe('ComicBoard continuation, narration, and saving', () => {
     expect(screen.getByText('A fox waves.')).toBeTruthy();
   });
 
+  it('numbers the whole comic and continues the displayed story even after the theme field changes', async () => {
+    const theme = 'Blue Fox helps a lost firefly find the lantern parade';
+    const reply = (panels: ReturnType<typeof panel>[]) =>
+      hostResult({ blocked: false, theme, panels });
+    render(<ComicBoard />);
+    fireEvent.change(screen.getByLabelText('Theme'), { target: { value: theme } });
+    callTool.mockResolvedValueOnce(reply([
+      panel('At dusk', 'Blue Fox sets off.'),
+      panel('A new friend', 'A moth waves hello.'),
+      panel('One small light', 'A firefly blinks.'),
+      panel(`${theme} — Panel 4`, 'They reach the parade.'),
+    ]));
+    fireEvent.click(screen.getByRole('button', { name: 'Plan Panels' }));
+    await screen.findByText('They reach the parade.');
+    fireEvent.change(screen.getByLabelText('Theme'), { target: { value: 'A new story idea' } });
+
+    callTool.mockResolvedValueOnce(reply([
+      panel('A signal — Panel 1', 'The firefly flashes twice.'),
+      panel('A reply', 'Two lanterns blink back.'),
+    ]));
+    const next = screen.getByRole('button', { name: 'What happens next?' });
+    fireEvent.click(next);
+    await screen.findByText('Two lanterns blink back.');
+    expect(callTool).toHaveBeenLastCalledWith('story_panels',
+      expect.objectContaining({ theme, continueFrom: 'They reach the parade.' }));
+    expect(screen.getByRole('heading', { name: 'Panel 5: A signal' }).textContent).not.toMatch(/Panel 1/);
+    expect(screen.getByRole('heading', { name: 'Panel 6: A reply' })).toBeTruthy();
+
+    callTool.mockResolvedValueOnce(reply([panel('A welcome', 'The moth joins the line.')]));
+    fireEvent.click(next);
+    await screen.findByRole('heading', { name: 'Panel 7: A welcome' });
+    expect(callTool).toHaveBeenLastCalledWith('story_panels',
+      expect.objectContaining({ theme, continueFrom: 'Two lanterns blink back.' }));
+  });
+
   it('reads the story aloud and can stop', async () => {
     render(<ComicBoard />);
     await planStory();
