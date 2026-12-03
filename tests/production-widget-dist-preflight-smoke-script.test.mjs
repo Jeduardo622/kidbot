@@ -1,125 +1,65 @@
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
+import { runProductionWidgetDistPreflight } from '../scripts/smoke-production-widget-dist-preflight.mjs';
 
-import {
-  assertWidgetDistPreflight,
-  runProductionWidgetDistPreflight,
-} from '../scripts/smoke-production-widget-dist-preflight.mjs';
+const health = {
+  ok: true,
+  mode: 'dist',
+  familyPlay: 'disabled',
+  legacyWidget: 'retired',
+  agentService: { productionReady: true,legacyImageStorage:'retired' },
+  widgetArtifact: { distReady: true, productionReady: true },
+};
+const html = '<main data-kidbot-mode="activation-required">Ask a grown-up for setup.</main>';
+const privacy = { 'permissions-policy': 'microphone=(), camera=()', 'cache-control': 'no-store' };
+const run = (override = {}) => {
+  const seen = [];
+  return runProductionWidgetDistPreflight({
+    mcpBaseUrl: 'https://example.test/mcp',
+    fetchImpl: async (url, options) => {
+      const path = new URL(url).pathname;
+      seen.push(path);
+      assert.equal(options.redirect, 'error');
+      if (path === '/healthz') return Response.json({ ...health, ...override.health });
+      if (path === '/widget/' || path === '/widget/index.html')
+        return new Response(override.html ?? html, { headers: override.privacy ?? privacy });
+      if (path === '/widget/kidbot-fallback.js')
+        return new Response(null, { status: override.bundle ?? 410 });
+      assert.equal(path, '/mcp');
+      assert.equal(options.method, 'POST');
+      assert.equal(options.body, undefined);
+      assert.equal(options.headers, undefined);
+      return Response.json(
+        { error: { code: 'first_party_activation_required' } },
+        { status: override.mcp ?? 403 },
+      );
+    },
+  }).then((result) => ({ result, seen }));
+};
 
-const textResponse = (body, status = 200, contentType = 'text/html') =>
-  new Response(body, {
-    headers: { 'content-type': contentType },
-    status,
-  });
-
-const jsonResponse = (body, status = 200) =>
-  textResponse(JSON.stringify(body), status, 'application/json');
-
-test('production widget dist preflight validates health mode and built widget asset', async () => {
-  const calls = [];
-  const fetchImpl = async (url) => {
-    calls.push(url);
-    if (url.endsWith('/healthz')) {
-      return jsonResponse({
-        ok: true,
-        mode: 'dist',
-        agentService: { reachable: true, provider: 'openai', productionReady: true },
-        widgetArtifact: { distReady: true, productionReady: true },
-        parentProfileStore: { mode: 'redis', ready: true },
-      });
-    }
-    return textResponse('<script type="module" src="./assets/index-BYqblii3.js"></script>');
-  };
-
-  const result = await runProductionWidgetDistPreflight({
-    fetchImpl,
-    mcpBaseUrl: 'https://kidbot-mcp-server-production.up.railway.app/mcp',
-  });
-
-  assert.equal(result.ok, true);
-  assert.equal(result.mcpBaseUrl, 'https://kidbot-mcp-server-production.up.railway.app');
-  assert.equal(result.health.mode, 'dist');
-  assert.equal(result.health.agentProvider, 'openai');
-  assert.equal(result.health.agentProductionReady, true);
-  assert.equal(result.health.widgetProductionReady, true);
-  assert.equal(result.health.parentProfileMode, 'redis');
-  assert.equal(result.widget.builtAssetReference, 'assets/index-BYqblii3.js');
-  assert.deepEqual(calls, [
-    'https://kidbot-mcp-server-production.up.railway.app/healthz',
-    'https://kidbot-mcp-server-production.up.railway.app/widget/',
+test('deployment probe verifies retirement including no-Origin MCP without dispatching content', async () => {
+  const { result, seen } = await run();
+  assert.equal(result.health.familyPlay, 'disabled');
+  assert.deepEqual(seen, [
+    '/healthz',
+    '/widget/',
+    '/widget/index.html',
+    '/widget/kidbot-fallback.js',
+    '/mcp',
   ]);
 });
-
-test('production widget dist preflight rejects stub or unreachable agent readiness', () => {
-  for (const agentService of [
-    { reachable: true, provider: 'stub', productionReady: false },
-    { reachable: false, productionReady: false },
-  ]) {
-    assert.throws(
-      () => assertWidgetDistPreflight({
-        health: {
-          ok: true,
-          mode: 'dist',
-          agentService,
-          widgetArtifact: { distReady: true, productionReady: true },
-        },
-        widgetHtml: '<script type="module" src="./assets/index-BYqblii3.js"></script>',
-      }),
-      /agent service is not production-ready/i,
-    );
-  }
-});
-
-test('production widget dist preflight rejects incomplete artifact readiness', () => {
-  assert.throws(
-    () => assertWidgetDistPreflight({
-      health: {
-        ok: true,
-        mode: 'dist',
-        agentService: { reachable: true, provider: 'openai', productionReady: true },
-        widgetArtifact: { distReady: false, productionReady: false },
-      },
-      widgetHtml: '<script type="module" src="./assets/index-BYqblii3.js"></script>',
-    }),
-    /widget artifact is not production-ready/i,
-  );
-});
-
-test('production widget dist preflight fails early when health reports fallback mode', () => {
-  assert.throws(
-    () =>
-      assertWidgetDistPreflight({
-        health: { ok: true, mode: 'fallback' },
-        widgetHtml: '<script type="module" src="./assets/index-BYqblii3.js"></script>',
-      }),
-    /mode is not dist/i,
-  );
-});
-
-test('production widget dist preflight fails early when widget HTML lacks built asset', () => {
-  assert.throws(
-    () =>
-      assertWidgetDistPreflight({
-        health: {
-          ok: true,
-          mode: 'dist',
-          agentService: { reachable: true, provider: 'openai', productionReady: true },
-          widgetArtifact: { distReady: true, productionReady: true },
-        },
-        widgetHtml: '<script src="./kidbot-fallback.js"></script>',
-      }),
-    /does not reference a built assets\/index-\*\.js bundle/i,
-  );
-});
-
-test('production widget smoke workflow runs dist preflight before story panels smoke', async () => {
-  const workflow = await readFile('.github/workflows/production-widget-story-panels-smoke.yml', 'utf8');
-  const distPreflightIndex = workflow.indexOf('pnpm run smoke:production-widget-dist-preflight');
-  const storyPanelsIndex = workflow.indexOf('pnpm run smoke:production-widget-story-panels');
-
-  assert.match(workflow, /environment:\s*production/);
-  assert.match(workflow, /secrets\.KIDBOT_REMOTE_MCP_URL/);
-  assert.ok(distPreflightIndex > 0, 'missing widget dist preflight step');
-  assert.ok(storyPanelsIndex > distPreflightIndex, 'widget story smoke must run after dist preflight');
+test('live or ambiguous surfaces fail deployment verification', async () => {
+  for (const override of [
+    { health: { familyPlay: 'enabled' } },
+    { health: { legacyWidget: undefined } },
+    { health: { mode: 'fallback' } },
+    { health: { agentService: { productionReady: false } } },
+    { health: { widgetArtifact: { distReady: false } } },
+    { html: '<main>missing marker</main>' },
+    { html: html + '<script src="/assets/example.js"></script>' },
+    { privacy: {} },
+    { bundle: 200 },
+    { mcp: 200 },
+  ])
+    await assert.rejects(run(override));
 });

@@ -14,6 +14,7 @@ import type { Mode } from './types.js';
 import { createWidgetResourceMeta, widgetResourceUri } from './widgetMetadata.js';
 import { privacyPolicyHtml } from './privacyPolicy.js';
 import { createOriginGuard } from './originGuard.js';
+import { legacyMcpGate, legacyPrototypeEnabled, retiredWidget } from './auth/legacyGate.js';
 import { resolveRelease } from './release.js';
 import { createNetworkKey } from './requestControls.js';
 import { inspectWidgetArtifact, renderWidgetDocument, resolveWidgetMode } from './widgetArtifact.js';
@@ -30,6 +31,12 @@ const __dirname = path.dirname(__filename);
 const app = express();
 let serviceLifecycle: ReturnType<typeof createServiceLifecycle> | undefined;
 app.set('trust proxy', mcpConfig.trustProxy ? 1 : false);
+app.use('/mcp', legacyMcpGate);
+app.use('/widget',retiredWidget);
+// No approved identity/verifier/processor installation exists on the legacy host.
+app.use(['/api/v1','/internal/control-jobs','/internal/consent-receipts','/parent','/activate','/play'],(_req,res)=>{
+  res.set('Cache-Control','no-store').status(503).json({error:{code:'setup_unavailable'}});
+});
 app.use(cors());
 
 // Ahead of admission control: a refused origin must not spend a lease.
@@ -181,6 +188,7 @@ const readAgentProviderMode = async (): Promise<{
   reachable: boolean;
   productionReady: boolean;
   provider?: string;
+  legacyImageStorage?: 'retired';
   release?: { commit: string | null; environment: string | null };
 }> => {
   if (mcpConfig.fallbackMode) {
@@ -195,6 +203,7 @@ const readAgentProviderMode = async (): Promise<{
     }
     const body = (await response.json()) as {
       provider?: { mode?: unknown };
+      imageStorage?: { mode?: unknown };
       ready?: unknown;
       release?: { commit?: unknown; environment?: unknown };
     };
@@ -208,6 +217,7 @@ const readAgentProviderMode = async (): Promise<{
     return {
       reachable: true,
       productionReady: isAgentProductionReady(body),
+      ...(body.imageStorage?.mode === 'retired' ? {legacyImageStorage:'retired' as const} : {}),
       ...(typeof mode === 'string' ? { provider: mode } : {}),
       release: { commit, environment },
     };
@@ -237,6 +247,8 @@ app.get('/healthz', asyncRoute(async (_req, res) => {
     ok,
     productionReady,
     mode: widgetMode,
+    familyPlay: 'disabled',
+    legacyWidget: legacyPrototypeEnabled() ? 'local-prototype' : 'retired',
     release: mcpRelease,
     originPolicy: mcpConfig.allowedOrigins ? 'allowlist' : 'unrestricted',
     agentService,

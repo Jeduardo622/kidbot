@@ -1,11 +1,6 @@
 name: Nightly Production Smoke
 
-# The production smokes existed but only ever ran when someone remembered to
-# press the button, so nothing was actually watching the deploy between
-# releases. This runs the provider-backed path once a day and opens an issue
-# when it breaks.
-#
-# Cost: one story of two panels per night, which is two generated images.
+# The nightly probe checks release identity and public retirement responses without submitting content.
 
 on:
   schedule:
@@ -59,11 +54,8 @@ jobs:
       - name: Check deployed release posture
         run: pnpm run smoke:production-release -- --attempts 3 --delay-ms 10000
 
-      - name: Verify production readiness and widget artifact
+      - name: Verify legacy retirement and disabled family play
         run: pnpm run smoke:production-widget-dist-preflight
-
-      - name: Run production MCP story panels smoke
-        run: pnpm run smoke:production-mcp-story-panels
 
       - name: Report nightly failure
         if: failure()

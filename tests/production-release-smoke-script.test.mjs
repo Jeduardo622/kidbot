@@ -192,7 +192,7 @@ test('nightly smoke runs on a schedule and reports failures as an issue', async 
   assert.match(workflow, /if: failure\(\)/);
   assert.match(workflow, /gh issue (?:create|comment)/);
   assert.ok(preflightIndex > 0, 'missing widget dist preflight');
-  assert.ok(storyIndex > preflightIndex, 'story smoke must run after the artifact preflight');
+  assert.equal(storyIndex, -1, 'nightly verification must never generate legacy content');
 });
 
 test('only the services a push can redeploy are held to the new commit', () => {

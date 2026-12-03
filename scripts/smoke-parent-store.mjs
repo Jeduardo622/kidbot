@@ -6,6 +6,7 @@ import { createConnection } from 'node:net';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { spawn } from 'node:child_process';
+import { runProductionWidgetDistPreflight } from './smoke-production-widget-dist-preflight.mjs';
 import { createHermeticServiceContext } from './hermetic-service-env.mjs';
 
 const rootDir = process.cwd();
@@ -161,14 +162,6 @@ const waitForHealth = async (baseUrl, name, diagnostics = () => '') => {
   throw new Error(
     `${name} did not become healthy on ${baseUrl}; lastStatus=${lastStatus}; lastBody=${lastBody}; ${diagnostics()}`,
   );
-};
-
-const normalizeBaseUrl = (value) => {
-  const trimmed = value?.trim();
-  if (!trimmed) {
-    throw new Error('KIDBOT_REMOTE_MCP_URL is required for remote parent store smoke.');
-  }
-  return trimmed.replace(/\/mcp\/?$/, '').replace(/\/$/, '');
 };
 
 const callMcp = async (baseUrl, id, name, args) => {
@@ -471,19 +464,8 @@ const runLocal = async () => {
   }
 };
 
-const runRemote = async () => {
-  const mcpBaseUrl = normalizeBaseUrl(process.env.KIDBOT_REMOTE_MCP_URL);
-  const response = await fetch(`${mcpBaseUrl}/healthz`);
-  const healthText = await response.text();
-  assert.equal(response.status, 200, `remote /healthz status; body=${healthText}`);
-  const health = JSON.parse(healthText);
-  assertRedisParentHealth(health);
-  await runParentFlow(mcpBaseUrl);
-  console.log('Remote parent store smoke passed.');
-};
-
 if (mode === 'local') {
   await runLocal();
 } else {
-  await runRemote();
+  console.log(await runProductionWidgetDistPreflight());
 }
