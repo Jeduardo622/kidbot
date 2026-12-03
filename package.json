@@ -11,6 +11,7 @@
     "build:production:mcp": "pnpm --filter @kidbot/web-widget run build && pnpm --filter @kidbot/mcp-server run build && node --import tsx apps/mcp-server/src/widgetArtifact.ts",
     "build:production:agent": "pnpm --filter @kidbot/agent-service run build",
     "dev:mcp": "pnpm --filter mcp-server dev",
+    "dev:family": "pnpm --filter @kidbot/web-widget run build && node scripts/local-family.mjs",
     "dev:agent": "pnpm --filter agent-service dev",
     "dev": "concurrently -c auto -n WIDGET,MCP,AGENT \"pnpm --filter web-widget dev\" \"pnpm --filter mcp-server dev\" \"pnpm --filter agent-service dev\"",
     "lint": "node ./scripts/run-lint.mjs",

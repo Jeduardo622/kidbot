@@ -13,37 +13,23 @@ docker build -f apps/agent-service/Dockerfile -t kidbot-agent-review .
 docker build -f apps/mcp-server/Dockerfile -t kidbot-mcp-review .
 ```
 
-Configure exact project, environment and service targets from operator-owned records. No example value is a target authorization. Preserve existing secret values; do not place secrets in Docker arguments, commits or logs.
+## Release with processing disabled
 
-- Both services: `NODE_ENV=production`, `FALLBACK_WIDGET=0`, high-entropy matching service token, shared private Redis URL.
-- Agent: real server-only OpenAI key, `KIDBOT_STUB_PROVIDER=0`, `RATE_LIMIT_STORE=redis`, `PROVIDER_FAILURE_POLICY=503`, bounded storage. Prefer the existing Supabase public-image contract for split/multi-instance deployments; readiness verifies bucket metadata and public access configuration, not a paid image generation. Local storage requires a writable persistent volume owned by the runtime user and an absolute public asset base URL reachable by the widget.
-- MCP: `MCP_REQUEST_CONTROL_STORE=redis`, explicit parent-store mode and parent secret if enabled, correct `AGENT_BASE_URL`, exact HTTPS widget/resource origins, and `MCP_PORT` matching the Railway domain target port.
-- MCP browser origins: production bounds `/mcp` to the ChatGPT origins plus `KIDBOT_WIDGET_DOMAIN` even when nothing is set. `KIDBOT_MCP_ALLOWED_ORIGINS` replaces that list with exact HTTPS origins, comma separated. A request with no `Origin` header is a server-to-server MCP client and always passes; a request carrying an unlisted browser origin is refused with 403 before it can spend admission budget. `/healthz` reports `originPolicy`.
-- Private networking: keep agent-service off a public domain. Point MCP at `http://<agent private domain>:<AGENT_PORT>` and confirm `agentService.reachable` on the MCP `/healthz` before removing the agent's public domain. Railway private networking is IPv6-only, so the agent must listen on all interfaces, which `app.listen(port)` does.
-- Set agent `PORT` to the configured service port. Keep agent-service private when possible; expose only MCP publicly.
-- Defaults: total agent 30s / story 180s; outer MCP 35s / story 185s. Keep overridden outer values above agent totals. Make infrastructure request timeouts compatible; do not extend leases or bypass rate limits merely to hide timeouts.
+Record the approved repository SHA, image digests, Railway environment and service IDs, prior image versions and exact-head CI. A push to main may redeploy services automatically. Check Deploy Verify and both affected services’ health commit before recording success. Preserve the private agent network boundary. Health and readiness describe the service process. The family release posture additionally requires `familyPlay: disabled`, a scriptless, no-store widget, a 410 retired fallback bundle and 403 on legacy MCP including calls without Origin. The nightly release check exercises those conditions without sending a child prompt.
 
-## Rollout order
+The family store migrations run only through `migrateControlDatabase(pool)` with an explicitly supplied PostgreSQL pool. The checked-in server does not install migrations on startup. For a separately authorized database, first verify a backup restore in isolation, migration checksums, concurrent installation, role privileges, row ownership and service isolation. Keep hosted family ingress closed throughout. Use distinct parent and play hosts, a private job/verifier listener, pinned identity issuer and keys, an authenticated consent adapter and dedicated managed keys. Never load local test fixtures into a hosted installation.
 
-1. Record approved SHA, current deployment identifiers, previous image/config, target IDs, migration status (none added here), and rollback command for the selected services.
-2. Build and verify frozen artifacts; record image digests and exact-head CI. Do not deploy a dirty worktree as a reviewed SHA.
-3. Deploy the agent first. Its `/healthz` must return 200 with `ready: true`, provider mode `openai`, ready shared limiter and ready image storage. `/livez` is process liveness only.
-4. Deploy MCP. `/healthz` must return 200 with `productionReady: true`, the React `dist` artifact, shared store readiness, and a downstream agent explicitly reporting `ready: true`. An old agent without the field is intentionally not production-ready.
-5. `Deploy Verify` runs automatically on every push to main: it waits for the services that push could redeploy to report the pushed commit in `/healthz` `release.commit` and a production-ready posture, then re-checks the widget artifact. Which services are due is derived from the committed Railway watch patterns, so a docs-only push is not held to a rebuild that never happens; an unknown diff requires both. A red run means the deploy did not land, not that the code is wrong.
-6. Run the existing manual protected post-deploy workflows for widget distribution, provider-backed story panels, parent Redis create/history/delete and provider roundtrip. They may incur provider costs and synthetic writes; dispatch only against the reviewed target and approval.
-7. Record actual generated output/retrieval and parent-store cleanup, then verify all four activities in the supported host. Health checks alone do not prove credentials are accepted by OpenAI or that generated content is suitable.
+## Releasing a future hosted installation
 
-## Rollback and shutdown
+Obtain a signed-off identity/factor/recovery integration, jurisdiction-specific operator contact and notices, consent-verifier contract, purposes and recipient versions, approved account-level receipt reuse, and processor approvals for each project, model, endpoint, modality and purpose. Confirm private storage, backups, authenticated journal custody, retention, monitoring and the supported browser matrix with the owners. Unknown speech processing stays disabled. Securely inventory existing public objects and caches with the storage owner. Quarantine unmapped objects. Avoid deriving ownership from PINs, old sessions or historical filenames. Retire or restrict old buckets/domains with separate environment authorization; retiring the application route cannot retract cached URLs.
 
-If readiness, provider safety, storage or host checks fail, halt promotion and restore the prior reviewed service images and compatible configuration; no schema change was introduced. Recheck both services and the prior feature contracts after rollback. Keep a previous known-good widget artifact together with its compatible MCP image.
+## Rollback and restore
 
-SIGTERM/SIGINT mark services draining, refuse new work, wait for admitted requests, then force-close stuck connections at the bounded deadline. This can cancel a long story during replacement; clients must receive a retry-safe failure rather than stale or unmoderated output. Do not count a force-close as a successful request.
+1. Close both family ingress hosts and all internal work admission. Disable worker dispatch, cancel outstanding work on a best-effort basis and retain the epoch and deletion journals. Keep the legacy MCP, public-image and direct agent denial gates in place.
+2. Restore only into an isolated store. Check migration history and recover the latest independently authenticated deletion journal. Invoke `reapplyDeletionJournal` before any service may connect. It reapplies tombstones and quarantines remaining accounts, play sessions, grants and jobs. The readiness attestation must stay closed while journal provenance or completeness is unresolved.
+3. Reconcile private objects, processor outcomes and backups by validated scope. Track timeouts and failed leases until evidence arrives. Verify that stale grants, callbacks, exports and assets still fail. Preserve active-store, processor and backup results separately.
+4. Roll forward with a reviewed compatible binary that enforces denial and understands every applied migration. If none is available, keep family ingress closed. Verify health commits, denied requests and zero new dispatch before considering promotion. Restarting a worker or reinstalling an old prototype must never recover authority.
 
-Generated images retain the disclosed 24-hour expiry target with periodic best-effort cleanup, not a hard deletion guarantee. The current Supabase sweep handles at most 1000 objects per pass; monitor and resolve cleanup backlog before approving workloads that can exceed that rate. Never describe profile deletion as immediate image deletion.
+## Operations
 
-## Ongoing verification
-
-- `Deploy Verify` (push to main): waits for the pushed commit to be live on each service that push could redeploy. Read-only, no provider spend.
-- `Nightly Production Smoke` (daily 09:17 UTC): release posture, widget artifact, and one provider-backed two-panel story. Opens or comments on a `nightly-smoke` issue when it fails.
-- `Provider Output Evaluation` (Mondays 08:40 UTC): records one real model response per corpus case and scores it with the deterministic rubric. Requires an `OPENAI_API_KEY` secret in the protected production environment. Recorded output is scored in-run and never committed.
-- Host checks a workflow cannot make are in `chatgpt-host-validation.md`; run that list before any submission.
+Monitor low-cardinality counts for decisions, dependency unavailability, callback conflicts, expired leases, failed migrations, age of pending cleanup, processor unknown outcomes and backup deadlines. Keep prompts, child identifiers, contact addresses, challenges, handles and vendor payloads out of logs. Investigate a growing backlog against the durable outbox and deletion step states. The weekly provider-quality evaluation is a separate workflow with its own production authorization. Child enablement and payment-based verification require explicit authorization. See the [execution record and gates](superpowers/plans/2026-12-02-parent-identity-activation.md).

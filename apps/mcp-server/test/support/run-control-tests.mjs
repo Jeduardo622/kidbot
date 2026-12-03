@@ -9,15 +9,26 @@ const root = new URL('../', import.meta.url);
 const eligible = (await readdir(root)).filter(name => /^control-[\w-]+\.test\.mjs$/.test(name)).sort();
 const selected = process.argv.length > 2 ? process.argv.slice(2) : eligible;
 if (!selected.length || selected.some(name => !eligible.includes(name))) throw new Error('Unknown control test');
-const files = selected.map(name => fileURLToPath(new URL(name, root)));
-const context = await createHermeticServiceContext({ overrides: { NODE_ENV: 'test' } });
+// Each database test file starts an actual PostgreSQL cluster. Keep the browser
+// in its own batch so a saturated host cannot starve Edge or its profile handles.
+const batches = [
+  selected.filter(name => name !== 'control-browser.test.mjs'),
+  selected.filter(name => name === 'control-browser.test.mjs'),
+];
+const context = await createHermeticServiceContext({ overrides: { NODE_ENV: 'test',
+  ...(process.env.PLAYWRIGHT_BROWSERS_PATH?{PLAYWRIGHT_BROWSERS_PATH:process.env.PLAYWRIGHT_BROWSERS_PATH}:{}) } });
 try {
-  const child = spawn(process.execPath, ['--import', import.meta.resolve('tsx'), '--test', ...files],
-    { cwd: context.cwd, env: context.env, stdio: 'inherit', windowsHide: true });
-  process.exitCode = await new Promise((resolve, reject) => {
-    child.once('error', reject);
-    child.once('close', code => resolve(code ?? 1));
-  });
+  for (const batch of batches) {
+    if (batch.length === 0) continue;
+    const files = batch.map(name => fileURLToPath(new URL(name, root)));
+    const child = spawn(process.execPath, ['--import', import.meta.resolve('tsx'), '--test',
+      '--test-concurrency=3', ...files], { cwd: context.cwd, env: context.env, stdio: 'inherit', windowsHide: true });
+    const status = await new Promise((resolve,reject)=>{
+      child.once('error',reject);
+      child.once('close',code=>resolve(code??1));
+    });
+    if (status !== 0) { process.exitCode = status; break; }
+  }
 } finally {
   await context.cleanup();
 }

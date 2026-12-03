@@ -1,0 +1,22 @@
+html { color-scheme: light; background: #f6f5ee; color: #193c32; }
+body { margin: 0; font-family: "Source Sans 3", system-ui, sans-serif; }
+#family-root { min-height: 100vh; background: #f6f5ee; color: #193c32; }
+#family-root main { max-width: 58rem; margin: auto; padding: clamp(1rem,4vw,3rem); }
+.family-page header { display:flex; align-items:center; flex-wrap:wrap; gap:1rem; border-bottom:2px solid #20473c; }
+.family-page header h1 { flex:1; font-family: Georgia,serif; font-size:clamp(1.8rem,5vw,3.25rem); font-weight:500; }
+.family-page .brand { color:#fff; background:#205544; border-radius:.5rem; padding:.42rem .65rem; font-weight:750; }
+.family-page nav { display:flex; flex-wrap:wrap; gap:.35rem; margin:1.2rem 0; }
+#family-root button, #family-root input:not([type="checkbox"]), #family-root select { min-height:44px; font:inherit; }
+.family-page button { padding:.55rem 1rem; border:1px solid #547363; border-radius:.5rem; background:white; color:#194334; font-weight:600; cursor:pointer; }
+.family-page button[aria-current], .family-page button[type="submit"] { background:#205544; color:white; }
+.family-page button:disabled { opacity:.65; cursor:default; }
+#family-root :focus-visible { outline:3px solid #b45112; outline-offset:3px; }
+.family-page .panel,.family-page section { min-width:0; background:#fffdf7; }
+.family-page .panel { padding:clamp(1rem,3vw,2rem); border:1px solid #bdc8ba; border-radius:.9rem; }
+.family-page fieldset:not(.panel) { margin:1rem 0; padding:1rem; border:1px solid #bdc8ba; border-radius:.5rem; }
+.family-page label { display:flex; flex-wrap:wrap; align-items:center; gap:.6rem; min-height:44px; margin:.3rem 0; }
+.family-page .notice-text { max-width:70ch; white-space:pre-line; line-height:1.6; }
+.family-page h2,.family-page h3 { font-family:Georgia,serif; }
+.family-page ul { padding-left:1.25rem; }
+.family-page li button,.family-page fieldset div button { margin:.35rem .6rem; }
+#family-root a { color:#195b47; }

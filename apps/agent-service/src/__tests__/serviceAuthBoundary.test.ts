@@ -27,6 +27,8 @@ const ENV_KEYS = [
   'KIDBOT_SUPABASE_SERVICE_ROLE_KEY',
   'KIDBOT_SUPABASE_IMAGE_BUCKET',
   'KIDBOT_SUPABASE_IMAGE_PREFIX',
+  'RAILWAY_SERVICE_ID',
+  'RAILWAY_ENVIRONMENT_ID',
   'RATE_LIMIT_STORE',
   'REDIS_URL',
 ] as const;
@@ -443,6 +445,18 @@ describe('service auth boundary', () => {
     );
   });
 
+  it('retired hosted agent has no startup or health dependency on legacy public storage',async()=>{
+    await withEnv({NODE_ENV:'test',RAILWAY_SERVICE_ID:'owned-fixture',AGENT_SERVICE_TOKEN:'test-service-token',
+      KIDBOT_IMAGE_STORAGE_MODE:'supabase'},async()=>{
+      const mod=await import('../index.js');
+      await withServer(mod.app,async base=>{
+        const health=await (await fetch(base+'/healthz')).json() as {imageStorage?:unknown};
+        expect(health.imageStorage).toEqual({mode:'retired',ready:true});
+        expect((await fetch(base+'/story-panels',{method:'POST'})).status).toEqual(403);
+        expect((await fetch(base+'/internal/execute-job',{method:'POST'})).status).toEqual(503);
+      });
+    });
+  });
   it('reports unready image storage without disclosing its path', async () => {
     await withEnv({
       NODE_ENV: 'test', FALLBACK_WIDGET: '0', AGENT_SERVICE_TOKEN: 'test-service-token',

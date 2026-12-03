@@ -1,12 +1,12 @@
 # Kidbot Monorepo
 
-See [the v1 acceptance contract](docs/v1-acceptance.md) for the current product scope, release gates and implementation evidence.
+Kidbot is a first-party creative playground for ages 4â€“6, 7â€“9 and 10â€“12. A parent signs in, verifies parental consent, creates a player and pairs a device. An activated child can then use the four activities independently, subject to activity-specific supervision.
 
-Product direction (2026-09-13): retain the child-facing 4–12 audience and plan standalone delivery, not an adult-operated ChatGPT app. See [child product direction and parent-identity options](docs/child-product-direction.md). The standalone delivery and recoverable parent identity are design work, not implemented capabilities.
+Run the synthetic family experience with `pnpm install --frozen-lockfile` and `pnpm run dev:family` on a host with PostgreSQL server binaries. Open the two loopback addresses printed in the terminal. On the parent page choose an invented identity, request consent, then type `verify` in the terminal and refresh the page. Create a player, enter the device code, compare the phrase and confirm on the play device. Type `quit` to discard this installation. For automated verification use `pnpm --filter @kidbot/mcp-server test` with Edge or Chromium installed.
 
-Kidbot is a safety-first creative playground for kids. This monorepo hosts the MCP bridge, the Kidbot web widget, and the kid-safe agent service.
+Hosted child processing is disabled. The deployment serves a scriptless notice and refuses legacy MCP, agent and image requests. Production onboarding requires approved identity, parental-verification, private contact, infrastructure, retention and processor evidence. Privacy and legal review is required before public launch. See the [family acceptance matrix](docs/superpowers/plans/2026-12-02-parent-identity-activation.md) and [release runbook](docs/deployment-runbook.md).
 
-Release status: supervised-beta implementation, not public-launch approval. Voice uses typed text and optional browser speech, not Realtime audio. The current 4–12 audience is incompatible with the ChatGPT directory's under-13 targeting restriction; resolve distribution and privacy review before submission. See [release review](docs/release-review.md).
+The development commands below also describe the earlier widget prototype. Its PIN and Redis profiles cannot be migrated into family identities.
 
 ## Prerequisites
 
@@ -196,7 +196,7 @@ For production MCP connector coverage, run the manual `Production MCP Story Pane
 
 ### Parent/Session Safety MVP
 
-The source-backed privacy disclosure is published at [`PRIVACY.md`](PRIVACY.md) and served by the MCP server at `/privacy`. It identifies the OpenAI, Railway, Supabase, and browser speech data paths; the 30-day consented history and 24-hour image expiry target with periodic best-effort cleanup; deletion limitations; and the support contact. Privacy and legal review is required before public launch; this repository does not claim legal certification.
+The [privacy disclosure](PRIVACY.md) also appears at `/privacy`. It records the local family data flows, fixed history and result deadlines, scoped deletion progress, outstanding private operator contact and limitations on historical public assets. Privacy and legal review is required before public launch.
 
 The widget creates a local `sessionId`, uses the non-PII `profileId` value `local-default`, and stores the locked age band in ChatGPT widget state. Parent controls are gated by a 4-digit session PIN; the PIN is session-scoped widget state only and is not an account, authentication factor, persistent parent identity, or server-side access control.
 
@@ -349,21 +349,21 @@ Optional MCP env:
 KIDBOT_MCP_ALLOWED_ORIGINS=https://chatgpt.com,https://chat.openai.com
 ```
 
-Browser origins allowed to call `/mcp`. In production this defaults to the ChatGPT origins plus `KIDBOT_WIDGET_DOMAIN`, so the endpoint is bounded even when nothing is set; setting it replaces that list. A request with no `Origin` header is a server-to-server MCP client and always passes, so tool calls from ChatGPT are unaffected. An unlisted browser origin is refused with 403 before it can spend admission budget. `/healthz` reports `originPolicy` and `release.commit`.
+The deployed authorization gate rejects every legacy MCP call with HTTP 403 before parsing or admission, including calls without Origin. The origin allowlist still applies inside the local prototype. Health reports the release commit, retired widget mode and disabled family processing.
 
-After each production deploy, run the manual `Production Railway Provider Roundtrip Smoke` workflow before treating provider-backed story panels as healthy. The workflow requires the protected production environment secret `KIDBOT_AGENT_SERVICE_TOKEN` and may generate provider images.
+After an authorized deployment, check the pushed SHA on affected services and run the release and retirement checks. These checks submit no child prompts.
 
 ### Production Monitoring
 
 | Workflow | Trigger | What it proves | Cost |
 |---|---|---|---|
 | `Deploy Verify` | push to main | The services that push could redeploy report the pushed commit, with a production-ready posture | none |
-| `Nightly Production Smoke` | daily 09:17 UTC | Release posture, widget artifact, one provider-backed story; opens a `nightly-smoke` issue on failure | 2 images |
+| `Nightly Production Smoke` | daily 09:17 UTC | Release posture, scriptless retired widget, closed MCP and asset paths | none |
 | `Provider Output Evaluation` | Mondays 08:40 UTC | Real model output scored with the deterministic rubric | a few completions |
 
 `Deploy Verify` derives which services to hold to the new commit from the committed Railway watch patterns, so a docs-only push does not wait for a rebuild that will never happen. It and the nightly smoke need the `KIDBOT_REMOTE_MCP_URL` production secret. The provider evaluation needs an `OPENAI_API_KEY` production secret.
 
-Checks a workflow cannot make, such as whether the widget actually works in the ChatGPT iframe on a phone, are in the [host validation checklist](docs/chatgpt-host-validation.md).
+Device and assistive-technology sign-off for the standalone family experience remains an operator release gate. Historical widget-host checks are archived in the [host validation checklist](docs/chatgpt-host-validation.md).
 
 ### Provider-Backed Evaluation
 
@@ -409,13 +409,13 @@ When you regain installs, exit fallback:
 
 - Set `FALLBACK_WIDGET=0`, build widget, run `pnpm run dev`.
 
-(If TypeScript can’t run, keep the static HTML route as the primary experience.)
+(If TypeScript canâ€™t run, keep the static HTML route as the primary experience.)
 
 ## Repository Layout
 
-- `apps/mcp-server` – Model Context Protocol bridge exposing Kidbot tools.
-- `apps/web-widget` – React widget rendered inside ChatGPT Apps SDK.
-- `apps/agent-service` – Express service orchestrating kid-safe content agents.
+- `apps/mcp-server` â€“ Model Context Protocol bridge exposing Kidbot tools.
+- `apps/web-widget` â€“ React widget rendered inside ChatGPT Apps SDK.
+- `apps/agent-service` â€“ Express service orchestrating kid-safe content agents.
 - Contract integrity guardrail: `apps/agent-service/src/__tests__/contractIntegrity.test.ts` verifies schema parity for MCP <-> agent-service and tool-id consistency for widget <-> MCP.
 
 ## Next Steps

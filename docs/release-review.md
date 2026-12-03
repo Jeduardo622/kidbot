@@ -1,6 +1,8 @@
 # Release review: supervised beta
 
-Status: local implementation completed for the supervised-beta scope; [verification evidence](v1-implementation-evidence.md) and unresolved external gates are recorded separately. This document is not deployment authorization, a legal assessment, or evidence of OpenAI approval.
+The first-party release remains closed to hosted child processing. Protected review covers the source, local PostgreSQL, signed synthetic identity and consent, two browser origins, revocation and deletion. Actual managed identity, parental verification, private contact, jurisdictions, processor/project-specific retention approval and independent security sign-off require external evidence. [Current release evidence](superpowers/plans/2026-12-02-parent-identity-activation.md).
+
+The sections below record the earlier supervised beta.
 
 ## Product changes
 

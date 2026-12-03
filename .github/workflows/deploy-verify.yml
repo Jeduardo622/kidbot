@@ -94,5 +94,5 @@ jobs:
       - name: Wait for the deployed release
         run: pnpm run smoke:production-release -- --attempts 40 --delay-ms 15000
 
-      - name: Verify production readiness and widget artifact
+      - name: Verify legacy retirement and disabled family play
         run: pnpm run smoke:production-widget-dist-preflight

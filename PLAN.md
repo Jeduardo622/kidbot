@@ -1,6 +1,6 @@
 # Kidbot Engineering Plan (v1.0 Milestone Roadmap)
 
-Current acceptance and implementation status are tracked in [the v1 acceptance contract](docs/v1-acceptance.md). The week estimates below are the original milestone outline, not a completion report.
+The active milestone is parent identity and child-device activation. Progress, acceptance tests and production decisions are recorded in the [family execution plan](docs/superpowers/plans/2026-12-02-parent-identity-activation.md). The milestone estimates below are historical.
 
 ## Team
 | Role | Name / Placeholder | Notes |

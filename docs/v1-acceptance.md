@@ -1,8 +1,6 @@
 # Kidbot v1 acceptance contract
 
-This is the authoritative release checklist as of 2026-09-12. PLAN.md and EXECUTSPEC.md describe the vision; older dated plans record individual changes, not current completion. The next release is a supervised beta of the four existing activities, not the full Realtime v1 vision. Implemented source, deterministic tests, real-browser evidence, hosted evidence, and human sign-off are distinct acceptance states.
-
-2026-09-13 direction update: the owner chose a child-facing standalone product and approved parent-identity design. [Child product direction](child-product-direction.md) supersedes the unresolved distribution choice below; it does not mark standalone delivery, identity or consent as implemented. ChatGPT submission/approval is no longer a release goal; applicable standalone distribution and provider approval remain required.
+The family release acceptance matrix governs the first-party implementation for ages 4–12. Hosted family processing stays disabled pending independent human release review and documented external approvals. The September supervised-beta evidence below describes the prior widget prototype. [Family acceptance matrix](superpowers/plans/2026-12-02-parent-identity-activation.md).
 
 ## Product requirements
 
