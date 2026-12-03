@@ -116,66 +116,71 @@ export async function admitControlJob(
   request: Admission,
   clock: () => number = Date.now,
 ): Promise<string> {
+  return withControlTransaction(pool, (client) => recordControlJob(client, request, clock));
+}
+export async function recordControlJob(
+  client: PoolClient,
+  request: Admission,
+  clock: () => number,
+): Promise<string> {
   if (request.purpose !== 'core_play') throw new Error('work unavailable');
-  return withControlTransaction(pool, async (client) => {
-    const noticeId = await lockWorkScope(client, request);
-    if (!noticeId) throw new Error('work unavailable');
-    const target = await lockProcessorApproval(client, noticeId, request.purpose, request.processor);
-    const nowMs = clock();
-    const approval = approvalAt(target, nowMs);
-    if (!approval || request.deadlineMs <= nowMs) throw new Error('work unavailable');
-    const evidence = await coreEvidence(client, request, nowMs);
-    if (!evidence || evidence.notice_id !== noticeId) throw new Error('work unavailable');
-    const existing = await client.query<{ id: string }>(
-      `
+  const noticeId = await lockWorkScope(client, request);
+  if (!noticeId) throw new Error('work unavailable');
+  const target = await lockProcessorApproval(client, noticeId, request.purpose, request.processor);
+  const nowMs = clock();
+  const approval = approvalAt(target, nowMs);
+  if (!approval || request.deadlineMs <= nowMs) throw new Error('work unavailable');
+  const evidence = await coreEvidence(client, request, nowMs);
+  if (!evidence || evidence.notice_id !== noticeId) throw new Error('work unavailable');
+  const existing = await client.query<{ id: string }>(
+    `
       SELECT id FROM kidbot.generation_job WHERE grant_id=$1 AND idempotency_key=$2
         AND activity=$3 AND input_digest=$4 AND processor_approval_id=$5 AND notice_id=$6
         AND account_epoch=$7 AND child_epoch=$8 AND grant_epoch=$9 AND core_consent_epoch=$10
-        AND state IN ('queued','running','completed') AND deadline_ms>$11`,
-      [
-        request.grantId,
-        request.idempotencyKey,
-        request.activity,
-        request.inputDigest,
-        approval,
-        evidence.notice_id,
-        evidence.account_epoch,
-        evidence.child_epoch,
-        evidence.grant_epoch,
-        evidence.core_consent_epoch,
-        nowMs,
-      ],
-    );
-    if (existing.rows[0]) return existing.rows[0].id;
-    const result = await client.query<{ id: string }>(
-      `
+        AND state IN ('queued','running','completed','failed') AND created_at_ms>$11-86400000::bigint`,
+    [
+      request.grantId,
+      request.idempotencyKey,
+      request.activity,
+      request.inputDigest,
+      approval,
+      evidence.notice_id,
+      evidence.account_epoch,
+      evidence.child_epoch,
+      evidence.grant_epoch,
+      evidence.core_consent_epoch,
+      nowMs,
+    ],
+  );
+  if (existing.rows[0]) return existing.rows[0].id;
+  const result = await client.query<{ id: string }>(
+    `
       INSERT INTO kidbot.generation_job (parent_id,child_id,grant_id,session_id,activity,purpose,
         notice_id,processor_approval_id,account_epoch,child_epoch,grant_epoch,core_consent_epoch,
         purpose_epoch,idempotency_key,input_digest,created_at_ms,deadline_ms)
       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$12,$13,$14,$15,$16)
       ON CONFLICT (grant_id,idempotency_key) DO NOTHING RETURNING id`,
-      [
-        request.parentId,
-        request.childId,
-        request.grantId,
-        request.sessionId,
-        request.activity,
-        request.purpose,
-        evidence.notice_id,
-        approval,
-        evidence.account_epoch,
-        evidence.child_epoch,
-        evidence.grant_epoch,
-        evidence.core_consent_epoch,
-        request.idempotencyKey,
-        request.inputDigest,
-        nowMs,
-        request.deadlineMs,
-      ],
-    );
-    if (!result.rows[0]) throw new Error('idempotency conflict');
-    return result.rows[0].id;
-  });
+    [
+      request.parentId,
+      request.childId,
+      request.grantId,
+      request.sessionId,
+      request.activity,
+      request.purpose,
+      evidence.notice_id,
+      approval,
+      evidence.account_epoch,
+      evidence.child_epoch,
+      evidence.grant_epoch,
+      evidence.core_consent_epoch,
+      request.idempotencyKey,
+      request.inputDigest,
+      nowMs,
+      request.deadlineMs,
+    ],
+  );
+  if (!result.rows[0]) throw new Error('idempotency conflict');
+  return result.rows[0].id;
 }
 
 /** The job ID here comes from the trusted worker assignment. No child selector

@@ -28,6 +28,7 @@ export interface ParentContext {
   sessionId: string;
   version: number;
   sharedDevice: boolean;
+  expiresAtMs: number;
 }
 
 export async function requireParent(
@@ -73,6 +74,7 @@ export async function requireParent(
     sessionId: session.id,
     version: Number(parent.version),
     sharedDevice: session.shared_device,
+    expiresAtMs: Math.min(Number(session.expires_at_ms), now + idle),
   };
 }
 

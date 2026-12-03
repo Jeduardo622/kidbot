@@ -44,8 +44,10 @@ export const createHermeticServiceContext = async ({
     env,
     cleanup: async () => {
       if (cleaned) return;
+      // pg_ctl can finish before Windows releases its final log handle.
+      // Retry transient filesystem errors and propagate a persistent failure.
+      await rm(cwd, { force: true, recursive: true, maxRetries: 8, retryDelay: 100 });
       cleaned = true;
-      await rm(cwd, { force: true, recursive: true });
     },
   };
 };

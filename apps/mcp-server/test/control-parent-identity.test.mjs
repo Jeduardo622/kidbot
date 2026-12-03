@@ -92,6 +92,7 @@ async function withIdentityApp(fn) {
       idp = await startSyntheticIdentity({ parentOrigin, now });
       const d = {
         ...idp,
+        attestStoreReady: async () => true,
         pool: first,
         now,
         parentOrigin,
@@ -118,12 +119,7 @@ async function withIdentityApp(fn) {
               ...(body === undefined ? {} : { 'content-type': 'application/json' }),
               ...extra,
             },
-            body:
-              body === undefined
-                ? undefined
-                : typeof body === 'string'
-                  ? body
-                  : JSON.stringify(body),
+            body: body === undefined ? undefined : typeof body === 'string' ? body : JSON.stringify(body),
           });
           for (const field of res.headers.getSetCookie()) {
             const [name, val] = field.split(';')[0].split('=');
@@ -133,10 +129,7 @@ async function withIdentityApp(fn) {
           return res;
         };
         const ceremony = async (actor = 'A', payload = null, afterStart) => {
-          const start = await request(
-            payload ? 'step-up' : 'login',
-            payload ?? { sharedDevice: true },
-          );
+          const start = await request(payload ? 'step-up' : 'login', payload ?? { sharedDevice: true });
           assert.equal(start.status, 200);
           const { authorizationUrl } = await start.json();
           const consentPage = await fetch(authorizationUrl);
@@ -147,10 +140,7 @@ async function withIdentityApp(fn) {
             body: new URLSearchParams({ transaction, actor }),
           });
           const form = new URLSearchParams(
-            [...(await returned.text()).matchAll(/name="([^"]+)" value="([^"]+)"/g)].map((m) => [
-              m[1],
-              m[2],
-            ]),
+            [...(await returned.text()).matchAll(/name="([^"]+)" value="([^"]+)"/g)].map((m) => [m[1], m[2]]),
           );
           const headers = {
             'content-type': 'application/x-www-form-urlencoded',
@@ -193,36 +183,21 @@ test('real OIDC form POST validates signature, issuer, audience, nonce, assuranc
       idp.setNextClaims(claims, badSignature);
       assert.equal((await b.ceremony()).status, 401);
     }
-    assert.equal(
-      (await db.query('SELECT count(*)::int AS n FROM kidbot.parent_identity')).rows[0].n,
-      0,
-    );
+    assert.equal((await db.query('SELECT count(*)::int AS n FROM kidbot.parent_identity')).rows[0].n, 0);
     assert.equal((await b.ceremony('A', null, (form) => form.set('state', 'wrong'))).status, 401);
     assert.equal((await b.ceremony('A', null, () => b.cookies.clear())).status, 401);
     assert.equal((await b.ceremony()).status, 303);
     assert.equal((await b.request('me')).status, 200);
     const old = b.cookies.get('__Host-kb-parent');
     assert.equal((await b.ceremony()).status, 303);
-    assert.ok(
-      b.cookies.get('__Host-kb-parent') !== old,
-      'fresh login must rotate the parent handle',
-    );
-    assert.equal(
-      (await b.request('me', undefined, { cookie: '__Host-kb-parent=' + old })).status,
-      401,
-    );
+    assert.ok(b.cookies.get('__Host-kb-parent') !== old, 'fresh login must rotate the parent handle');
+    assert.equal((await b.request('me', undefined, { cookie: '__Host-kb-parent=' + old })).status, 401);
     const proof = await b.ceremony('B', { action: 'identity.recovery-code', parts: [] });
     assert.equal(proof.status, 403);
     assert.equal((await b.request('recovery-codes', {})).status, 403);
-    assert.equal(
-      (await db.query('SELECT count(*)::int AS n FROM kidbot.parent_identity')).rows[0].n,
-      1,
-    );
+    assert.equal((await db.query('SELECT count(*)::int AS n FROM kidbot.parent_identity')).rows[0].n, 1);
     const beforeStepUp = b.cookies.get('__Host-kb-parent');
-    assert.equal(
-      (await b.ceremony('A', { action: 'identity.recovery-code', parts: [] })).status,
-      303,
-    );
+    assert.equal((await b.ceremony('A', { action: 'identity.recovery-code', parts: [] })).status, 303);
     assert.ok(
       b.cookies.get('__Host-kb-parent') !== beforeStepUp,
       'successful step-up must rotate the parent handle',
@@ -250,10 +225,7 @@ test('restricted two-evidence recovery requires same-subject replacement, coolin
     const {
       rows: [before],
     } = await db.query('SELECT id,security_epoch FROM kidbot.parent_account');
-    assert.equal(
-      (await parent.ceremony('A', { action: 'identity.recovery-code', parts: [] })).status,
-      303,
-    );
+    assert.equal((await parent.ceremony('A', { action: 'identity.recovery-code', parts: [] })).status, 303);
     const { savedCode } = await (await parent.request('recovery-codes', {})).json();
     assert.ok(savedCode.length >= 22);
     const unknown = await browser().request('recovery/start', { email: 'absent@example.invalid' });
@@ -263,10 +235,7 @@ test('restricted two-evidence recovery requires same-subject replacement, coolin
     assert.deepEqual(await unknown.json(), await known.json());
     await deliverNextParentMail(d);
     const emailCode = idp.inbox.find((m) => m.kind === 'recovery').code;
-    assert.equal(
-      (await r.request('recovery/confirm', { emailCode, savedCode: 'incorrect' })).status,
-      403,
-    );
+    assert.equal((await r.request('recovery/confirm', { emailCode, savedCode: 'incorrect' })).status, 403);
     assert.equal((await parent.request('me')).status, 200);
     assert.equal((await r.request('recovery/confirm', { emailCode, savedCode })).status, 200);
     assert.equal((await parent.request('me')).status, 401);
@@ -312,10 +281,7 @@ test('contact and factor maintenance preserve identity, revoke old sessions and 
     } = await db.query('SELECT id FROM kidbot.parent_account');
     const next = 'new-contact@example.invalid';
     await owner.ceremony('A', { action: 'identity.email-change', parts: [next] });
-    assert.equal(
-      (await owner.request('email-change', { email: 'wrong@example.invalid' })).status,
-      403,
-    );
+    assert.equal((await owner.request('email-change', { email: 'wrong@example.invalid' })).status, 403);
     assert.equal((await owner.request('email-change', { email: next })).status, 202);
     await deliverNextParentMail(d);
     const emailCode = idp.inbox.find((m) => m.kind === 'contact_verify' && m.to === next).code;
@@ -330,15 +296,10 @@ test('contact and factor maintenance preserve identity, revoke old sessions and 
       401,
     );
     await deliverNextParentMail(d);
-    assert.ok(
-      idp.inbox.some((m) => m.kind === 'contact_changed' && m.to === 'synthetic-a@example.invalid'),
-    );
+    assert.ok(idp.inbox.some((m) => m.kind === 'contact_changed' && m.to === 'synthetic-a@example.invalid'));
     advance(2);
     assert.equal((await owner.ceremony()).status, 303);
-    assert.equal(
-      (await owner.ceremony('A', { action: 'identity.factor', parts: ['add'] })).status,
-      303,
-    );
+    assert.equal((await owner.ceremony('A', { action: 'identity.factor', parts: ['add'] })).status, 303);
     assert.equal((await owner.request('factors', { operation: 'add' })).status, 202);
     assert.equal((await owner.request('factors', { operation: 'add' })).status, 202);
     assert.equal((await owner.request('factors/confirm', {})).status, 403);
@@ -401,13 +362,8 @@ test('a newly verified original subject can finish a confirmed cooldown after lo
         past + 900000,
       ],
     );
-    await db.query("SELECT kidbot.restrict_parent($1,$2,'recovery_restricted')", [
-      owner.id,
-      owner.version,
-    ]);
-    await db.query("UPDATE kidbot.recovery_attempt SET state='restricted' WHERE id=$1", [
-      attempt.id,
-    ]);
+    await db.query("SELECT kidbot.restrict_parent($1,$2,'recovery_restricted')", [owner.id, owner.version]);
+    await db.query("UPDATE kidbot.recovery_attempt SET state='restricted' WHERE id=$1", [attempt.id]);
     const oldBrowser = browser();
     oldBrowser.cookies.set('__Host-kb-recovery', recoveryHandle);
     assert.deepEqual(await (await oldBrowser.request('recovery/status')).json(), {
@@ -419,10 +375,10 @@ test('a newly verified original subject can finish a confirmed cooldown after lo
     assert.match(await restricted.text(), /private recovery review/i);
     assert.equal((await returning.request('me')).status, 401);
     // Previously confirmed replacement, elapsed cooling, restarted browser, no cached recovery principal.
-    await db.query(
-      "UPDATE kidbot.recovery_attempt SET state='cooling',cooling_until_ms=$2 WHERE id=$1",
-      [attempt.id, past + DAY_MS],
-    );
+    await db.query("UPDATE kidbot.recovery_attempt SET state='cooling',cooling_until_ms=$2 WHERE id=$1", [
+      attempt.id,
+      past + DAY_MS,
+    ]);
     assert.deepEqual(await (await oldBrowser.request('recovery/status')).json(), {
       state: 'sign_in_to_finish',
     });
@@ -497,10 +453,7 @@ test('a callback waiting on the authoritative account lock expires before sessio
             WHERE datname=current_database() AND wait_event_type='Lock' AND pid<>pg_backend_pid()
               AND pg_backend_pid()=ANY(pg_blocking_pids(pid))) AS waiting`);
           if (wait.waiting) break;
-          assert.ok(
-            performance.now() < deadline,
-            'OIDC completion did not wait on the account lock',
-          );
+          assert.ok(performance.now() < deadline, 'OIDC completion did not wait on the account lock');
         }
         advance(300000);
         await gate.query('COMMIT');

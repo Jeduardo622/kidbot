@@ -15,6 +15,7 @@ import {
   parentCookie,
   readCookie,
   requireParent,
+  type ActionPart,
   type ParentContext,
 } from './parentIdentity.js';
 import {
@@ -64,14 +65,7 @@ export async function issueParentSession(
     `INSERT INTO kidbot.parent_session
     (parent_id,token_hash,security_epoch,authenticated_at_ms,idle_expires_at_ms,expires_at_ms,shared_device)
     SELECT id,$2,security_epoch,$3,$4,$5,$6 FROM kidbot.parent_account WHERE id=$1 AND state='active'`,
-    [
-      parentId,
-      digestHandle(handle),
-      now,
-      now + (shared ? 5 : 30) * 60000,
-      now + 12 * 3600000,
-      shared,
-    ],
+    [parentId, digestHandle(handle), now, now + (shared ? 5 : 30) * 60000, now + 12 * 3600000, shared],
   );
   if (rowCount !== 1) throw new ControlError(401, 'authentication_required');
   return handle;
@@ -100,8 +94,7 @@ async function resolveIdentity(
     if (existing.state === 'recovery_restricted') {
       // A browser restart can lose the recovery cookie. Only verified replacement evidence for this
       // original issuer/subject, an elapsed cooldown, and a new interactive login can resume access.
-      if (await finishConfirmedRecovery(client, existing.id, started, d.now()))
-        return existing.id as string;
+      if (await finishConfirmedRecovery(client, existing.id, started, d.now())) return existing.id as string;
       throw new ControlError(403, 'recovery_review_required');
     }
     if (existing.state !== 'active' || started <= Number(existing.auth_not_before_ms))
@@ -130,7 +123,15 @@ async function resolveIdentity(
   return p.id as string;
 }
 
-export function createParentIdentityRouter(d: ParentIdentityDependencies) {
+export function createParentIdentityRouter(
+  d: ParentIdentityDependencies,
+  authorizeProfileIntent?: (
+    client: PoolClient,
+    parentId: string,
+    action: string,
+    parts: readonly ActionPart[],
+  ) => Promise<void>,
+) {
   validateIdentityKeys(d.identityKeys);
   if (process.env.NODE_ENV === 'production' && !isDiscoveredParentProvider(d.oidc))
     throw new Error('Reviewed managed identity configuration required');
@@ -140,9 +141,7 @@ export function createParentIdentityRouter(d: ParentIdentityDependencies) {
   const stepBody = z
     .object({
       action: z.string().regex(/^[a-z][a-z0-9._-]{1,80}$/),
-      parts: z
-        .array(z.union([z.string().max(512), z.number().safe().int(), z.boolean(), z.null()]))
-        .max(32),
+      parts: z.array(z.union([z.string().max(512), z.number().safe().int(), z.boolean(), z.null()])).max(32),
     })
     .strict();
   const id = z.string().uuid();
@@ -177,32 +176,26 @@ export function createParentIdentityRouter(d: ParentIdentityDependencies) {
     const payload = step ? parentBody(stepBody, req.body) : null;
     if (
       payload &&
-      (!Object.hasOwn(intents, payload.action) ||
-        !intents[payload.action]!.safeParse(payload.parts).success)
+      (!Object.hasOwn(intents, payload.action) || !intents[payload.action]!.safeParse(payload.parts).success)
     )
       throw new ControlError(400, 'invalid_request');
     const shared = step ? false : parentBody(loginBody, req.body).sharedDevice;
     const secret = opaqueHandle();
     const { challenge, authorizationUrl } = await d.oidc.begin(callback);
     const sealed = await sealIdentity(d.identityKeys, 'oidc-request', challenge);
-    const intent = payload ? await sealIdentity(d.identityKeys, 'parent-action', payload) : null;
     await withControlTransaction(d.pool, async (client) => {
-      if (
-        !(await authBudget(
-          client,
-          d,
-          'oidc-network',
-          req.socket.remoteAddress ?? 'local',
-          60,
-          60000,
-        ))
-      )
+      if (!(await authBudget(client, d, 'oidc-network', req.socket.remoteAddress ?? 'local', 60, 60000)))
         throw new ControlError(429, 'rate_limited');
       const now = d.now();
       await client.query('DELETE FROM kidbot.parent_login WHERE expires_at_ms <= $1', [now]);
       let parent: ParentContext | null = null;
-      if (step) parent = await requireParent(client, req, d.now);
-      else {
+      if (step) {
+        parent = await requireParent(client, req, d.now);
+        if (payload?.action.startsWith('profile.')) {
+          if (!authorizeProfileIntent) throw new ControlError(503, 'policy_unavailable');
+          await authorizeProfileIntent(client, parent.parentId, payload.action, payload.parts);
+        }
+      } else {
         const previous = readCookie(req, parentCookie);
         if (previous)
           await client.query(
@@ -228,7 +221,7 @@ export function createParentIdentityRouter(d: ParentIdentityDependencies) {
           payload ? actionDigest(payload.action, payload.parts) : null,
           now,
           now + LOGIN_LIFETIME,
-          intent,
+          payload ? await sealIdentity(d.identityKeys, 'parent-action', payload) : null,
           step ? digestHandle(readCookie(req, parentCookie)!) : null,
         ],
       );
@@ -266,8 +259,7 @@ export function createParentIdentityRouter(d: ParentIdentityDependencies) {
       )
         throw new ControlError(400, 'invalid_request');
       const browser = readCookie(req, loginCookie);
-      if (!browser || !/^[\w-]{43}$/.test(browser))
-        throw new ControlError(401, 'authentication_required');
+      if (!browser || !/^[\w-]{43}$/.test(browser)) throw new ControlError(401, 'authentication_required');
       const {
         rows: [flow],
       } = await d.pool.query(
@@ -280,11 +272,7 @@ export function createParentIdentityRouter(d: ParentIdentityDependencies) {
       const identity = await d.oidc.complete(
         callback,
         form,
-        await openIdentity<LoginChallenge>(
-          d.identityKeys,
-          'oidc-request',
-          flow.challenge_ciphertext,
-        ),
+        await openIdentity<LoginChallenge>(d.identityKeys, 'oidc-request', flow.challenge_ciphertext),
         Number(flow.created_at_ms),
         d.now(),
       );
@@ -292,13 +280,7 @@ export function createParentIdentityRouter(d: ParentIdentityDependencies) {
         const now = d.now();
         if (now >= Number(flow.expires_at_ms)) throw new ControlError(401, 'session_expired');
         if (flow.kind === 'login') {
-          const parent = await resolveIdentity(
-            client,
-            d,
-            identity,
-            now,
-            Number(flow.created_at_ms),
-          );
+          const parent = await resolveIdentity(client, d, identity, now, Number(flow.created_at_ms));
           const issuedAt = d.now();
           if (
             issuedAt >= Number(flow.expires_at_ms) ||
@@ -353,19 +335,12 @@ export function createParentIdentityRouter(d: ParentIdentityDependencies) {
           `INSERT INTO kidbot.action_proof
         (parent_id,parent_session_id,action,payload_digest,verified_at_ms,expires_at_ms)
         VALUES($1,$2,$3,$4,$5,$6) RETURNING id`,
-          [
-            flow.parent_id,
-            session.id,
-            flow.action,
-            flow.payload_digest,
-            verifiedAt,
-            verifiedAt + 120000,
-          ],
+          [flow.parent_id, session.id, flow.action, flow.payload_digest, verifiedAt, verifiedAt + 120000],
         );
-        await client.query(
-          'INSERT INTO kidbot.parent_action_intent(proof_id,ciphertext) VALUES($1,$2)',
-          [proof.id, flow.intent_ciphertext],
-        );
+        await client.query('INSERT INTO kidbot.parent_action_intent(proof_id,ciphertext) VALUES($1,$2)', [
+          proof.id,
+          flow.intent_ciphertext,
+        ]);
         const rotated = opaqueHandle();
         await client.query('UPDATE kidbot.parent_session SET token_hash=$2 WHERE id=$1', [
           session.id,
@@ -379,8 +354,7 @@ export function createParentIdentityRouter(d: ParentIdentityDependencies) {
       });
       res.cookie(parentCookie, cookie.parent, parentCookieOptions);
       res.cookie(entryCookie, cookie.entry, { ...parentCookieOptions, maxAge: 120000 });
-      if (cookie.proof)
-        res.cookie(actionCookie, cookie.proof, { ...parentCookieOptions, maxAge: 120000 });
+      if (cookie.proof) res.cookie(actionCookie, cookie.proof, { ...parentCookieOptions, maxAge: 120000 });
       else res.clearCookie(actionCookie, parentCookieOptions);
       res.redirect(303, new URL('/parent', d.parentOrigin).href);
     }),
@@ -389,7 +363,12 @@ export function createParentIdentityRouter(d: ParentIdentityDependencies) {
     '/parent/me',
     asyncRoute(async (req, res) => {
       const p = await withControlTransaction(d.pool, (client) => requireParent(client, req, d.now));
-      res.json({ authenticated: true, sharedDevice: p.sharedDevice, version: p.version });
+      res.json({
+        authenticated: true,
+        sharedDevice: p.sharedDevice,
+        version: p.version,
+        remainingMs: Math.max(0, p.expiresAtMs - d.now()),
+      });
     }),
   );
   router.get(

@@ -86,7 +86,19 @@ async function startCluster() {
       if (running) await stop();
       running = false;
     };
-    return { settings, get admin() { return admin; }, restart: async () => {
+    const snapshot = async (source, target) => {
+      const backup = path.join(cwd, 'snapshot-' + randomUUID() + '.dump');
+      const connection = ['--host=127.0.0.1', '--port=' + port, '--username=' + user, '--no-password'];
+      // Only the isolated child process receives the cluster-generated password.
+      const clientTool = (name, args) => runFile(path.join(bin, name + (windows ? '.exe' : '')), args,
+        {...options, env: {...env, PGPASSWORD: password}});
+      await clientTool('pg_dump', [...connection, '--format=custom', '--file=' + backup, '--dbname=' + source]);
+      return async () => {
+        await clientTool('pg_restore', [...connection, '--single-transaction', '--exit-on-error', '--no-owner',
+          '--dbname=' + target, backup]);
+      };
+    };
+    return { settings, snapshot, get admin() { return admin; }, restart: async () => {
       await shutDown();
       await start();
       running = true;
@@ -110,7 +122,8 @@ after(async () => {
 export async function withControlDatabase(work, { migrateFirst = true, standalone = false } = {}) {
   const cluster = await (standalone ? startCluster() : (starting ??= startCluster()));
   const { settings } = cluster;
-  const database = 'case_' + randomUUID().replaceAll('-', '');
+  let database = 'case_' + randomUUID().replaceAll('-', '');
+  const ownedDatabases = new Set([database]);
   const newPool = () => new pg.Pool({ ...settings, database });
   let first = newPool();
   let second = newPool();
@@ -125,11 +138,26 @@ export async function withControlDatabase(work, { migrateFirst = true, standalon
   try {
     await cluster.admin.query('CREATE DATABASE ' + database);
     if (migrateFirst) await migrateControlDatabase(first);
-    return await work({ first, second, migrate: migrateControlDatabase, restart });
+    const snapshot = async () => {
+      const target = 'restored_' + randomUUID().replaceAll('-', '');
+      const restore = await cluster.snapshot(database, target);
+      return async () => {
+        // The restored copy has no connection to the source and no prior migration.
+        await cluster.admin.query('CREATE DATABASE ' + target);
+        ownedDatabases.add(target);
+        await restore();
+        await Promise.all([first.end(), second.end()]);
+        database = target;
+        first = newPool();
+        second = newPool();
+        return {first, second};
+      };
+    };
+    return await work({ first, second, migrate: migrateControlDatabase, restart, snapshot });
   } finally {
     try {
       await Promise.all([first, second].filter(pool => !pool.ended).map(pool => pool.end()));
-      if (!standalone) await cluster.admin.query('DROP DATABASE IF EXISTS ' + database);
+      if (!standalone) for (const owned of ownedDatabases) await cluster.admin.query('DROP DATABASE IF EXISTS ' + owned);
     } finally {
       if (standalone) await cluster.close();
     }
