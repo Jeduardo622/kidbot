@@ -6,9 +6,9 @@
   "scripts": {
     "dev": "cross-env NODE_ENV=development tsx watch src/server.ts",
     "start": "node --enable-source-maps dist/server.js",
-    "build": "tsc -p tsconfig.json",
+    "build": "tsc -p tsconfig.json && node -e \"require('node:fs').cpSync('src/auth/migrations','dist/auth/migrations',{recursive:true})\"",
     "lint": "eslint src --max-warnings=0",
-    "test": "pnpm --filter @kidbot/agent-service run build && pnpm run build && node --test test/request-controls.test.mjs test/parent-store.test.mjs test/auth-startup-matrix.test.mjs test/origin-allowlist.test.mjs && node --import tsx --test test/child-policy.test.mjs",
+    "test": "pnpm --filter @kidbot/agent-service run build && pnpm run build && node --test test/request-controls.test.mjs test/parent-store.test.mjs test/auth-startup-matrix.test.mjs test/origin-allowlist.test.mjs && node --import tsx --test test/child-policy.test.mjs && node test/support/run-control-tests.mjs",
     "test:compat": "pnpm run build && node --test test/mcp-compat.test.mjs",
     "test:parent-store": "node --test test/parent-store.test.mjs",
     "test:request-controls": "node --test test/request-controls.test.mjs",
@@ -21,12 +21,15 @@
     "dotenv": "^16.4.5",
     "express": "^4.19.2",
     "ioredis": "^5.4.1",
+    "jose": "6.2.2",
+    "pg": "8.23.1",
     "zod": "3.25.76",
     "zod-to-json-schema": "3.25.2"
   },
   "devDependencies": {
     "@types/cors": "^2.8.17",
     "@types/express": "^4.17.21",
-    "@types/node": "^20.12.7"
+    "@types/node": "^20.12.7",
+    "@types/pg": "8.23.1"
   }
 }

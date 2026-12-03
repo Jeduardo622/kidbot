@@ -1,0 +1,63 @@
+# Parent identity and device activation
+
+## Execution checkpoints
+
+Base is `c64734a4358b376116ae0cb1cc69acc9daa27f86`, the verified merge of PR #76. The local October design and its decision register govern the implementation. The selected journey covers children aged 4–6, 7–9 and 10–12. Realtime voice remains deferred.
+
+Each row is a release checkpoint. An entry marked pending still requires implementation or executed evidence. Protected changes require independent security, test and human review. Merging to main can deploy Railway services.
+
+| Checkpoint | Contained change and acceptance evidence | State |
+| --- | --- | --- |
+| 1. Durable control store | PostgreSQL migrations, transaction helper and package tests. Race independent connections. Verify ownership, receipt uniqueness, rollback, lease loss, restart and migration history integrity. No public route until these pass. | In progress |
+| 2. Identity and recovery | Parent-origin BFF, managed OIDC code flow, restricted recovery, verified contact and action-bound step-up. Exercise wrong issuer/audience/session, fresh factors, old and new contacts, cooldown and loss of all factors. | Pending |
+| 3. Verified consent | Explicit purpose choices and notice delivery, signed attempt-bound server evidence, renewal and withdrawal. Exercise invalid/late/duplicate evidence, account deletion and store outage. | Pending |
+| 4. Profiles and devices | Owner-constrained profiles, exact-device two-screen confirmation, handoff, renewal, inactivity and revocation. Race confirmation and rotation at injected times. | Pending |
+| 5. First-party interfaces | Parent and play on distinct origins, minimal locked shell, accessible activation and independent resume, private settings and recovery. Exercise real cookies, BFCache, sibling switching and shared hardware. | Pending |
+| 6. Play authorization | Gate MCP, direct agent requests, admission, every dispatch/retry, history, commit and asset/result delivery. Count provider dispatches and storage writes across each denial. | Pending |
+| 7. Data lifecycle | Idempotent revocation, fixed retention, scoped deletion, unknown processor outcomes, restore fences, legacy cutover. Exercise crash/retry, late writes and restore before serving. | Pending |
+| 8. Release | Full synthetic journey in all bands, multiple devices and siblings. Exact-head CI/reviews, gated deployment/readback, operative rollback preserving tombstones and epochs. | Pending |
+
+## Acceptance-to-test matrix
+
+| Priority and requirement | Evidence to require | Current evidence |
+| --- | --- | --- |
+| P0 Parent, sibling and device isolation | Composite FKs, immutable owners, HTTP child vs parent selectors, owned export reads | Pure policy tests from #76 only |
+| P0 Atomic mutations and restart | Two PostgreSQL clients, migration replay and corruption rejection, rollback, restart, lost leases | Pending store tests |
+| P0 Consent integrity and availability | Raw signed callback verification, duplicate/conflict/late/wrong scope or policy, re-consent after deletion, outage with zero dispatch | Pending |
+| P0 Activation and renewal | Exact expiry boundary, concurrent confirmation, wrong bootstrap, fixation, identical lost-response retry, divergent reuse | Pending |
+| P0 Recovery and shared hardware | Two evidence types, stable identity, cookie rotation, logout before issuance, old device invalid, back/visibility checks | Pending |
+| P0 Provider and delivery gates | Instrument every dispatch, write and delivery, deny direct and no-Origin requests, private assets, forbid production test configuration | Pending |
+| P0 Deletion and rollback | Multi-worker retry, unknown processor outcome, scope-validated absence, late uploads and tombstones after restore | Pending |
+| P1 Independent play and optional purposes | Resume, one device revoked, remaining device works, foreground limits, optional withdrawal with typed play intact | Pending |
+| P1 Accessibility and retention | Keyboard, focus, touch targets, interruption/offline, fixed history/asset cutoffs and accurate backup status | Pending |
+
+## Release decisions
+
+Use separate managed OIDC and verifiable parental-consent integrations. Production selection requires the identity provider's form-post, PKCE, user verification and recovery-continuity evidence. Counsel and the verifier must approve jurisdiction, operator/contact, method, account receipt reuse and per-purpose notice. Pending choices keep the corresponding production operation disabled. The callback mode and claim validation follow [OIDC Core](https://openid.net/specs/openid-connect-core-1_0.html) and [OAuth Form Post](https://openid.net/specs/oauth-v2-form-post-response-mode-1_0.html).
+
+The operator must document each processor, project, endpoint, model, modality, purpose, deletion and backup limits. Collect project-specific under-13 and retention approval before routing child content. A per-request storage setting supplies no account-level approval. [OpenAI under-18 guidance](https://developers.openai.com/api/docs/guides/safety-checks/under-18-api-guidance) and [API data controls](https://developers.openai.com/api/docs/guides/your-data).
+
+The operator and counsel own the jurisdiction, notice, verification, disclosure and retention decisions. Procurement and security own contracts and a private contact for disputes. Product and safety own the supported device/accessibility and science-supervision sign-offs. Synthetic fixtures supply no legal or vendor attestation. [FTC COPPA guidance](https://www.ftc.gov/business-guidance/resources/complying-coppa-frequently-asked-questions) and [16 CFR Part 312](https://www.ecfr.gov/current/title-16/chapter-I/subchapter-C/part-312).
+
+## Verification record
+
+Initial routing with `pnpm run route-task -- docs/superpowers/plans apps/mcp-server/src/auth apps/mcp-server/test apps/mcp-server/package.json pnpm-lock.yaml --json` exited 0 and classified the store slice as protected. PostgreSQL client dependencies serve the transactional store. Migrations will run only against an explicitly supplied pool. Hosted schema application, identity/verifier setup and child enablement require environment-specific authorization.
+
+### PostgreSQL checkpoint
+
+The first candidate adds three ordered SQL migrations, the migration runner, transaction and lease operations, and a hermetic test runner. The SQL is packaged alongside the compiled MCP service. Applying it remains an explicit operator operation. No request handler loads the store in this candidate.
+
+| Test file under `apps/mcp-server/test` | Observed focused evidence on PostgreSQL 17 |
+| --- | --- |
+| `control-migrations.test.mjs` | Simultaneous installers, checksum mismatch, failed DDL rollback preserving preexisting data, independent readers and an actual server restart preserving a locked account and its epoch |
+| `control-accounts.test.mjs` | Immutable identity/child ownership, exact purpose and receipt binding, callback replay/races, restrictions, action-proof consumption and recovery ownership |
+| `control-devices.test.mjs` | Two contenders blocked on the same row lock, one grant/session, exact expiry, wrong device/confirmation denial, cap, immutable approval review and completed logout for shared sessions |
+| `control-work.test.mjs` | Exact processor eligibility, dispatch fencing after a lock wait, atomic denial/outbox rollback, terminal job state, lease expiry and stale-worker acknowledgement |
+
+The pure evaluator command `node --import tsx --test apps/mcp-server/test/child-policy.test.mjs` passed 189/189. Store tests run through `node apps/mcp-server/test/support/run-control-tests.mjs`, which starts an allowlisted child environment, password-protected loopback PostgreSQL, a fresh database per case and independent client pools. The test host needs PostgreSQL server binaries with `pg_config` on Unix or a PostgreSQL installation under Program Files on Windows. The driver and development declarations are both pinned at 8.23.1. The lockfile adds only the driver, declarations and their dependency tree.
+
+Review fixes included binding the shared-device handoff to the parent session, preventing a heartbeat from extending inactivity, rejecting writes to consumed proofs and audit evidence, committing withdrawal with its purge event, and sampling trusted time after locks. Hosted database state, HTTP authorization, browser behavior and provider approvals remain separate checkpoints.
+
+### Review of PR #77
+
+The lost-response regression now verifies a short-lived encrypted response envelope, exact request binding and expiry cleanup. The policy-version regression checks the published notice version separately from its immutable database identifier. Both tests failed at the original PR head. The corrected accounts, devices and work suites passed 20 PostgreSQL cases and the expanded encrypted-delivery assertion passed independently. Full Stack CI passed at the original head `2ffa1e5`. The fixes require verification at the new head.
