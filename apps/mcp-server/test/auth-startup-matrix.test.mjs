@@ -1237,7 +1237,7 @@ test('mcp strips parent token and saves metadata history with valid parent auth'
 
   await listen(fakeAgent, agentPort);
 
-  const mcp = spawnProcess(mcpEntry, {
+  const mcp = spawnPrototype(mcpEntry, {
     AGENT_PORT: String(agentPort),
     AGENT_SERVICE_TOKEN: token,
     FALLBACK_WIDGET: '0',
