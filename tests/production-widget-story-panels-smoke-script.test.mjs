@@ -22,7 +22,8 @@ test('production widget story panels workflow uses protected remote MCP URL secr
   assert.match(workflow, /workflow_dispatch:/);
   assert.match(workflow, /environment:\s*production/);
   assert.match(workflow, /secrets\.KIDBOT_REMOTE_MCP_URL/);
-  assert.match(workflow, /pnpm run smoke:production-widget-story-panels/);
+  assert.match(workflow, /node scripts\/smoke-production-widget-dist-preflight\.mjs/);
+  assert.doesNotMatch(workflow, /pnpm run smoke:production-widget-story-panels/);
 });
 
 test('production widget story panels smoke supports getter-only global navigator', () => {

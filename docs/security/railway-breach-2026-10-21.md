@@ -31,11 +31,11 @@ Railway disclosed a security breach on October 21, 2026. The kidbot repository d
 
 | Credential Name | Service(s) | Provider | Grants Access To | Blast Radius if Leaked | New Value Location | Reversible / Zero-Downtime | Rotation Order | Status |
 |-----------------|-----------|----------|------------------|------------------------|-------------------|---------------------------|----------------|--------|
-| `OPENAI_API_KEY` | agent-service | OpenAI | GPT-4 completions, image generation | High: Unmetered API usage, billing fraud, potential data exfiltration via prompt injection | Railway env var (agent-service) | No: New key invalidates old immediately; requires service restart | 1 (highest risk, easy rotation) | not rotated |
+| `OPENAI_API_KEY` | agent-service | OpenAI | GPT-4 completions, image generation | High: Unmetered API usage, billing fraud, potential data exfiltration via prompt injection | Railway env var (agent-service) | Revoke the exposed key explicitly and verify the replacement | 1 (highest risk, easy rotation) | not rotated |
 | `KIDBOT_SUPABASE_SERVICE_ROLE_KEY` | agent-service | Supabase | Full database and Storage bucket access (bypasses RLS) | Critical: Can read/write/delete all data; access parent profiles if stored; delete generated images | Railway env var (agent-service); Supabase project settings | No: Old key invalidates on rotation; requires service restart | 2 (critical access, easy rotation) | not rotated |
 | `KIDBOT_SUPABASE_URL` | agent-service | Supabase | Public project URL (not secret, but paired with service role key) | Low: Public information; risk only when paired with service role key | Railway env var (agent-service) | Yes: URL rarely changes; rotation only needed if project recreated | 3 (paired with service role key) | not rotated |
 | `AGENT_SERVICE_TOKEN` | agent-service, mcp-server | Self-managed | MCP→agent authentication, parent profile pseudonymous log HMAC | High: Allows unauthenticated calls to agent-service; can forge parent profile references | Railway env vars (both services); GitHub Actions secret (`KIDBOT_AGENT_SERVICE_TOKEN`) | No: Shared secret must be updated atomically on both services; brief window of 401s during restart | 4 (after upstream providers) | not rotated |
-| `REDIS_URL` | agent-service, mcp-server | Railway Redis | Rate-limit store, request control store, parent profile store | High: Can read parent profiles, manipulate rate limits, access consented history | Railway-managed service connection string | No: New Redis instance or password invalidates old URL; requires both services restart | 5 (coordinated rotation, both services) | not rotated |
+| `REDIS_URL` | agent-service, mcp-server | Railway Redis | Rate-limit store, request control store, parent profile store | High: Can read parent profiles, manipulate rate limits, access consented history | Railway-managed service connection string | Revoke old credentials or isolate and decommission the old instance after the authorized cutover | 5 (coordinated rotation, both services) | not rotated |
 | `PARENT_AUTH_SECRET` | mcp-server | Self-managed | Parent profile creation/access HMAC (only when `PARENT_PROFILE_STORE=redis`) | High: Can forge parent profile tokens; access consented history | Railway env var (mcp-server) | No: Existing parent tokens become invalid; requires re-auth; service restart | 6 (after Redis, if enabled) | not rotated |
 | `KIDBOT_REMOTE_MCP_URL` | N/A (GitHub Actions only) | Self-managed | Public MCP service endpoint for smoke tests | Low: Public URL; only used in CI read-only smoke tests | GitHub Actions secret (production environment) | Yes: URL change only; no authentication token | 7 (low risk, CI only) | not rotated |
 | `PORT` | agent-service | Railway platform | Railway-assigned service port | None: Platform-managed, not a secret | Railway auto-injected | N/A: Platform-managed | N/A | N/A |
@@ -65,44 +65,47 @@ Railway disclosed a security breach on October 21, 2026. The kidbot repository d
 
 ## Rotation Plan
 
+The credential inventory records the October incident. After retirement, the hosted application keeps generation and legacy storage closed. An operator with explicit rotation authorization records provider-side evidence separately for each credential. The retirement probes (including `smoke:railway-provider-roundtrip`) check public denial only. A green probe cannot verify any rotated secret. Record an unavailable credential check as pending. Keep secret values and personal data out of the evidence.
+
 ### Phase 1: Upstream Provider Credentials (Immediate)
 
 **Order 1: `OPENAI_API_KEY`** (agent-service)
-- **Action**: Generate new secret key in OpenAI dashboard; update Railway env var; restart agent-service
-- **Reversibility**: No - old key immediately invalid
+- **Action**: Revoke the exposed key in the authorized project. If the Railway agent still needs a replacement, install its dedicated key in the authorized Railway environment and restart the service. Record any interruption.
+- **Reversibility**: The revoked key cannot be reused.
 - **Downtime**: Brief restart window (~30s)
-- **Verification**: `/healthz` reports `provider: openai`, `ready: true`; run `smoke:railway-provider-roundtrip`
-- **Dependencies**: Update `OPENAI_API_KEY` in GitHub Actions secret (production environment) for `provider-evaluation.yml` workflow
+- **Verification**: In the authorized OpenAI project, record revocation of the old key. Verify the replacement with a permitted non-generation authenticated operation using the intended credential and record the result and project identifier. If unavailable, leave usability unverified.
+- **Dependencies**: Rotate any separately exposed CI evaluation key under its own project and credential identity. Keep the Railway key out of CI.
 
 **Order 2: `KIDBOT_SUPABASE_SERVICE_ROLE_KEY` + `KIDBOT_SUPABASE_URL`** (agent-service)
 - **Action**: Rotate service role key in Supabase project settings; update Railway env var; restart agent-service
 - **Reversibility**: No - old key invalidates on rotation
 - **Downtime**: Brief restart window (~30s); image upload/cleanup temporarily unavailable
-- **Verification**: `/healthz` reports `imageStorage.ready: true`, `imageStorage.mode: supabase`; verify public image URL generation
+- **Verification**: The storage owner records revocation and verifies any required replacement through an authorized private canary resource under their control. Keep historical objects private and the application storage mode retired. If storage is decommissioned, record revocation and decommissioning instead of claiming a working replacement.
 - **Note**: URL only changes if project is recreated; current URL is public info
 
 ### Phase 2: Shared Internal Secrets (Coordinated)
 
 **Order 3: `AGENT_SERVICE_TOKEN`** (agent-service, mcp-server, GitHub Actions)
-- **Action**: Generate new high-entropy token (`openssl rand -base64 48`); update Railway env vars on both services atomically; update GitHub Actions secret `KIDBOT_AGENT_SERVICE_TOKEN`; restart both services
+- **Action**: Generate new high-entropy token (`openssl rand -base64 48`); update Railway env vars on both services atomically; restart both services. Update a CI secret only if an authorized workflow still needs it
 - **Reversibility**: No - shared secret must match on both services
 - **Downtime**: Brief 401 window during staggered restart (~1 minute); existing widget sessions may fail MCP calls
-- **Verification**: MCP `/healthz` reports `agentService.reachable: true`, `agentService.authenticated: true`; run all production smoke tests
-- **Dependencies**: Must update 3 locations: Railway agent-service, Railway mcp-server, GitHub Actions production environment
+- **Verification**: Use an independently authorized private credential check if this token still has an active consumer. Agent reachability and the public retirement probe supply no token authentication evidence.
+- **Dependencies**: Coordinate the two Railway services. The retired GitHub smoke no longer consumes this token.
 
 **Order 4: `REDIS_URL`** (agent-service, mcp-server)
 - **Action Option A**: Create new Railway Redis instance; update connection string in both services; migrate data if needed; restart both services
 - **Action Option B**: Rotate Redis password via Railway dashboard (if supported); update connection string; restart both services
 - **Reversibility**: No - old URL/password invalid
 - **Downtime**: Brief restart window; rate limits reset; parent profiles temporarily unavailable during restart
-- **Verification**: Both `/healthz` endpoints report Redis store readiness; run `smoke:parent-store-remote` if enabled
+- **Verification**: Check Redis dependency readiness and the operator's scoped rotation records. The retired parent-store smoke checks public denial.
+- **Revocation evidence**: Record removal of the old credential or separate isolation and decommissioning of the old instance. Creating a replacement instance leaves the old credential usable until access is removed.
 - **Note**: Parent profiles and rate-limit state may need cold-start or migration
 
 **Order 5: `PARENT_AUTH_SECRET`** (mcp-server, only if `PARENT_PROFILE_STORE=redis`)
 - **Action**: Generate new high-entropy secret (`openssl rand -base64 48`); update Railway env var; restart mcp-server
 - **Reversibility**: No - existing parent profile tokens become invalid; users must re-authenticate
 - **Downtime**: Brief restart; all existing parent sessions invalidated
-- **Verification**: MCP `/healthz` reports parent store readiness; test create/retrieve parent profile flow
+- **Verification**: Use a private synthetic fixture under separate authorization if credential continuity is required. Keep the retired public profile routes closed.
 - **Impact**: All existing parent accounts must re-authenticate; consented history inaccessible with old tokens
 
 ### Phase 3: Low-Risk Configuration (Deferred)
@@ -128,7 +131,7 @@ The following GitHub Actions secrets must be rotated **after** their Railway cou
 
 1. **`KIDBOT_AGENT_SERVICE_TOKEN`** (production environment)
    - Update after rotating `AGENT_SERVICE_TOKEN` on Railway services
-   - Used by: `production-railway-provider-smoke.yml`
+   - The retirement workflow no longer uses this secret. Review any remaining authorized consumers before retiring or replacing it.
    
 2. **`OPENAI_API_KEY`** (production environment)
    - Independent key for CI evaluation runs; rotate separately from Railway agent-service key
@@ -167,15 +170,14 @@ The following GitHub Actions secrets must be rotated **after** their Railway cou
 After each rotation phase:
 
 - [ ] **Phase 1 (OpenAI + Supabase)**:
-  - [ ] Agent `/healthz` reports `provider: openai`, `ready: true`
-  - [ ] Agent `/healthz` reports `imageStorage.ready: true`, `imageStorage.mode: supabase`
-  - [ ] Run `pnpm run smoke:railway-provider-roundtrip` (requires rotated GitHub Actions secret)
-  - [ ] Verify generated image URLs are publicly accessible
-  - [ ] Run `provider-evaluation.yml` workflow with new GitHub Actions `OPENAI_API_KEY`
+  - [ ] Record provider-side revocation of each previous credential.
+  - [ ] Record the environment, intended principal and result of the separate authorized replacement checks above. Keep any untested credential pending.
+  - [ ] Record the hosted retirement posture separately. No model generation or public object creation is needed.
+  - [ ] Review the CI evaluation key separately from the Railway application key.
 
 - [ ] **Phase 2 (Shared Secrets)**:
   - [ ] MCP `/healthz` reports `productionReady: true`
-  - [ ] MCP `/healthz` reports `agentService.reachable: true`, `agentService.authenticated: true`
+  - [ ] Record internal token verification separately from agent reachability when an active consumer requires it.
   - [ ] Agent `/healthz` reports rate-limit store `ready: true`
   - [ ] MCP `/healthz` reports request control store `ready: true`
   - [ ] Run all production smoke workflows:
@@ -184,7 +186,7 @@ After each rotation phase:
     - `production-mcp-story-panels-smoke.yml`
     - `production-parent-store-smoke.yml` (if enabled)
     - `production-widget-story-panels-smoke.yml`
-  - [ ] If `PARENT_PROFILE_STORE=redis`: Run `pnpm run smoke:parent-store-remote`
+  - [ ] Record any needed private Redis/profile credential check separately from the public retirement workflows.
 
 - [ ] **Phase 3 (Low-Risk)**:
   - [ ] MCP `/healthz` reports `agentService.reachable: true` after `AGENT_BASE_URL` change
