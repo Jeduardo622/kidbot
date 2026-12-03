@@ -104,8 +104,8 @@ const getFreePort = () =>
     });
   });
 
-const spawnProcess = (entry, env) =>
-  spawn(process.execPath, [entry], {
+const spawnProcess = (entry, env, args = [entry]) =>
+  spawn(process.execPath, args, {
     cwd: process.cwd(),
     env: {
       ...childBaseEnv(),
@@ -114,6 +114,10 @@ const spawnProcess = (entry, env) =>
     },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
+
+// Retain the protocol, deadline and concurrency coverage for the test-only legacy transport.
+const spawnPrototype = (entry, env) => spawnProcess(entry, { ...env, NODE_ENV:'test' },
+  entry===agentEntry?[join(repositoryRoot,'scripts/start-service-export.mjs'),entry]:[entry]);
 
 const waitForMcpHealth = async (baseUrl) => {
   for (let i = 0; i < 40; i += 1) {
@@ -414,14 +418,47 @@ test('non-fallback production mode with short AGENT_SERVICE_TOKEN fails closed a
   }
 });
 
-test('non-fallback mode with AGENT_SERVICE_TOKEN allows mcp to call agent-service', async () => {
+test('ordinary secured MCP listener closes legacy generation before any downstream request', async () => {
+  const token = strongToken(), port = await getFreePort();
+  let dispatches=0;
+  const agent=createServer((req,res)=>{
+    if(req.url!=='/healthz') dispatches++;
+    res.setHeader('Content-Type','application/json');
+    res.end(JSON.stringify({ready:true,provider:{mode:'stub'}}));
+  });
+  await new Promise(resolve=>agent.listen(0,'127.0.0.1',resolve));
+  const base='http://localhost:'+port;
+  const mcp=spawnProcess(mcpEntry,{MCP_PORT:String(port),FALLBACK_WIDGET:'0',AGENT_SERVICE_TOKEN:token,
+    AGENT_BASE_URL:'http://127.0.0.1:'+agent.address().port});
+  try {
+    await waitForMcpHealth(base);
+    for(const headers of [{},{'authorization':'Bearer '+token}]) {
+      const response=await fetch(base+'/mcp',{method:'POST',headers:{...headers,'content-type':'application/json'},body:'{'});
+      assert.equal(response.status,403);
+    }
+    const list = await callMcp(base, { jsonrpc: '2.0', id: 1, method: 'tools/list' });
+    assert.equal(list.status, 403);
+    const widget = await fetch(base + '/widget/');
+    assert.equal(widget.status, 200);
+    assert.equal(widget.headers.get('cache-control'), 'no-store');
+    const html = await widget.text();
+    assert.match(html, /data-kidbot-mode="activation-required"/);
+    assert.doesNotMatch(html, /<script\b/i);
+    assert.equal((await fetch(base + '/widget/assets/legacy.js')).status, 410);
+    assert.equal(dispatches,0);
+  } finally {
+    stopProcess(mcp); agent.closeAllConnections(); await new Promise(resolve=>agent.close(resolve));
+  }
+});
+
+test('local prototype: non-fallback mode with AGENT_SERVICE_TOKEN allows mcp to call agent-service', async () => {
   const token = strongToken();
   const agentPort = await getFreePort();
   const mcpPort = await getFreePort();
   const agentBaseUrl = `http://localhost:${agentPort}`;
   const mcpBaseUrl = `http://localhost:${mcpPort}`;
 
-  const agent = spawnProcess(agentEntry, {
+  const agent = spawnPrototype(agentEntry, {
     AGENT_SERVICE_TOKEN: token,
     FALLBACK_WIDGET: '0',
     OPENAI_API_KEY: '',
@@ -429,7 +466,7 @@ test('non-fallback mode with AGENT_SERVICE_TOKEN allows mcp to call agent-servic
     PORT: String(agentPort),
   });
 
-  const mcp = spawnProcess(mcpEntry, {
+  const mcp = spawnPrototype(mcpEntry, {
     AGENT_PORT: String(agentPort),
     AGENT_SERVICE_TOKEN: token,
     FALLBACK_WIDGET: '0',
@@ -603,20 +640,19 @@ test('privacy route publishes the source-backed data and retention contract', as
     assert.equal(response.status, 200);
     assert.match(response.headers.get('content-type') ?? '', /text\/html/i);
     for (const disclosure of [
-      /OpenAI processes prompts and generated outputs/i,
-      /Railway hosts the Kidbot services and Redis deployment/i,
-      /Supabase Storage stores generated story-panel images/i,
-      /Browser speech recognition may send microphone audio/i,
-      /In production, Kidbot retains[^.]*exactly 30 days/i,
-      /Successful parent credential validation[^.]*renew the 30-day window/i,
-      /In production, generated story images[^.]*24-hour expiry target/i,
-      /Cleanup of local or Supabase image objects is periodic and best effort/i,
-      /source objects can remain after the target when cleanup is delayed or fails/i,
-      /deletion cannot recall data[^.]*OpenAI, Railway, Supabase/i,
-      /github\.com\/Jeduardo622\/kidbot\/issues/i,
+      /hosted child processing is disabled/i,
+      /family signup, consent submission, device activation, export and deletion requests are unavailable/i,
+      /Redis profiles and activity history/i,
+      /public Supabase image URLs/i,
+      /processor backups/i,
+      /retention and deletion status of these copies is unverified/i,
+      /private operator contact/i,
+      /public issue/i,
     ]) {
       assert.match(html, disclosure);
     }
+
+    assert.doesNotMatch(html, /use family settings|family experience runs|30 days per event/i);
 
     const diag = await (await fetch(`${mcpBaseUrl}/diag`)).text();
     assert.match(diag, /href="\/privacy"/i);
@@ -628,7 +664,7 @@ test('privacy route publishes the source-backed data and retention contract', as
       .replace(/&gt;/g, '>')
       .replace(/&quot;/g, '"')
       .replace(/&#39;/g, "'")
-      .replace(/&rsquo;/g, '’');
+      .replace(/&rsquo;/g, '\u2019');
     const normalizeDisclosure = (value) => decodeHtml(value)
       .replace(/<head>[\s\S]*?<\/head>/gi, ' ')
       .replace(/<[^>]+>/g, ' ')
@@ -861,14 +897,14 @@ test('fallback mode without KIDBOT_LOCAL_DEV fails closed at mcp startup', async
   }
 });
 
-test('mcp secured posture fails loudly when agent runs local fallback posture', async () => {
+test('local prototype: mcp secured posture fails loudly when agent runs local fallback posture', async () => {
   const token = strongToken();
   const agentPort = await getFreePort();
   const mcpPort = await getFreePort();
   const agentBaseUrl = `http://localhost:${agentPort}`;
   const mcpBaseUrl = `http://localhost:${mcpPort}`;
 
-  const agent = spawnProcess(agentEntry, {
+  const agent = spawnPrototype(agentEntry, {
     FALLBACK_WIDGET: '1',
     KIDBOT_LOCAL_DEV: '1',
     OPENAI_API_KEY: '',
@@ -876,7 +912,7 @@ test('mcp secured posture fails loudly when agent runs local fallback posture', 
     PORT: String(agentPort),
   });
 
-  const mcp = spawnProcess(mcpEntry, {
+  const mcp = spawnPrototype(mcpEntry, {
     AGENT_PORT: String(agentPort),
     AGENT_SERVICE_TOKEN: token,
     FALLBACK_WIDGET: '0',
@@ -909,7 +945,7 @@ test('mcp secured posture fails loudly when agent runs local fallback posture', 
   }
 });
 
-test('mcp surfaces provider 503 as degraded content instead of a safety block', async () => {
+test('local prototype: mcp surfaces provider 503 as degraded content instead of a safety block', async () => {
   const token = strongToken();
   const agentPort = await getFreePort();
   const mcpPort = await getFreePort();
@@ -934,7 +970,7 @@ test('mcp surfaces provider 503 as degraded content instead of a safety block', 
 
   await listen(fakeAgent, agentPort);
 
-  const mcp = spawnProcess(mcpEntry, {
+  const mcp = spawnPrototype(mcpEntry, {
     AGENT_PORT: String(agentPort),
     AGENT_SERVICE_TOKEN: token,
     FALLBACK_WIDGET: '0',
@@ -974,7 +1010,7 @@ test('mcp surfaces provider 503 as degraded content instead of a safety block', 
   }
 });
 
-test('mcp deadline aborts the downstream agent request', async () => {
+test('local prototype: mcp deadline aborts the downstream agent request', async () => {
   const token = strongToken();
   const agentPort = await getFreePort();
   const mcpPort = await getFreePort();
@@ -995,7 +1031,7 @@ test('mcp deadline aborts the downstream agent request', async () => {
   });
   await listen(fakeAgent, agentPort);
 
-  const mcp = spawnProcess(mcpEntry, {
+  const mcp = spawnPrototype(mcpEntry, {
     AGENT_PORT: String(agentPort),
     AGENT_SERVICE_TOKEN: token,
     FALLBACK_WIDGET: '0',
@@ -1035,7 +1071,7 @@ test('mcp deadline aborts the downstream agent request', async () => {
   }
 });
 
-test('mcp concurrency rejection matches the advertised output contract', async () => {
+test('local prototype: mcp concurrency rejection matches the advertised output contract', async () => {
   const token = strongToken();
   const agentPort = await getFreePort();
   const mcpPort = await getFreePort();
@@ -1060,7 +1096,7 @@ test('mcp concurrency rejection matches the advertised output contract', async (
     res.writeHead(404).end();
   });
   await listen(fakeAgent, agentPort);
-  const mcp = spawnProcess(mcpEntry, {
+  const mcp = spawnPrototype(mcpEntry, {
     AGENT_PORT: String(agentPort),
     AGENT_SERVICE_TOKEN: token,
     FALLBACK_WIDGET: '0',
@@ -1094,7 +1130,7 @@ test('mcp concurrency rejection matches the advertised output contract', async (
   }
 });
 
-test('mcp forwards session metadata to agent-service', async () => {
+test('local prototype: mcp forwards session metadata to agent-service', async () => {
   const token = strongToken();
   const agentPort = await getFreePort();
   const mcpPort = await getFreePort();
@@ -1127,7 +1163,7 @@ test('mcp forwards session metadata to agent-service', async () => {
 
   await listen(fakeAgent, agentPort);
 
-  const mcp = spawnProcess(mcpEntry, {
+  const mcp = spawnPrototype(mcpEntry, {
     AGENT_PORT: String(agentPort),
     AGENT_SERVICE_TOKEN: token,
     FALLBACK_WIDGET: '0',
@@ -1213,7 +1249,7 @@ test('mcp strips parent token and saves metadata history with valid parent auth'
 
   await listen(fakeAgent, agentPort);
 
-  const mcp = spawnProcess(mcpEntry, {
+  const mcp = spawnPrototype(mcpEntry, {
     AGENT_PORT: String(agentPort),
     AGENT_SERVICE_TOKEN: token,
     FALLBACK_WIDGET: '0',

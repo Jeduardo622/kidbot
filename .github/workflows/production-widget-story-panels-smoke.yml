@@ -1,45 +1,23 @@
-name: Production Widget Story Panels Smoke
+name: Production Widget Story Panels Smoke (Retirement Check)
 
 on:
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
-  production-widget-story-panels:
-    name: Production Widget Story Panels Smoke
+  verify-retirement:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 5
     environment: production
-
-    env:
-      KIDBOT_REMOTE_MCP_URL: ${{ secrets.KIDBOT_REMOTE_MCP_URL }}
-
     steps:
-      - name: Checkout
-        uses: actions/checkout@v6
-
-      - name: Setup pnpm
-        uses: pnpm/action-setup@v5
-        with:
-          version: 8.15.8
-
-      - name: Setup Node
-        uses: actions/setup-node@v6
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
         with:
           node-version: 20
           package-manager-cache: false
-
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile
-
-      - name: Verify production MCP URL secret
-        run: |
-          if [ -z "$KIDBOT_REMOTE_MCP_URL" ]; then
-            echo "KIDBOT_REMOTE_MCP_URL is required as a protected production environment secret."
-            exit 1
-          fi
-
-      - name: Verify production widget dist mode
-        run: pnpm run smoke:production-widget-dist-preflight
-
-      - name: Run production widget story panels smoke
-        run: pnpm run smoke:production-widget-story-panels
+      - name: Verify legacy retirement without generating content
+        env:
+          KIDBOT_REMOTE_MCP_URL: ${{ secrets.KIDBOT_REMOTE_MCP_URL }}
+        run: node scripts/smoke-production-widget-dist-preflight.mjs

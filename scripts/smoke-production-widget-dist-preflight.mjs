@@ -48,97 +48,50 @@ const parseArgs = (argv) => {
   };
 };
 
-const fetchWithTimeout = async (fetchImpl, url, options = {}, timeoutMs = 30000) => {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
-  try {
-    return await fetchImpl(url, {
-      ...options,
-      signal: controller.signal,
-    });
-  } finally {
-    clearTimeout(timer);
-  }
-};
-
-const readText = async (response, label) => {
-  const text = await response.text();
-  if (!response.ok) {
-    throw new Error(`${label} request failed; status=${response.status}; body=${text.slice(0, 200)}`);
-  }
-  return text;
-};
-
-const readJson = async (response, label) => {
-  const text = await readText(response, label);
-  try {
-    return JSON.parse(text);
-  } catch {
-    throw new Error(`${label} returned non-JSON response: ${text.slice(0, 200)}`);
-  }
-};
-
-export const assertWidgetDistPreflight = ({ health, widgetHtml }) => {
-  if (health?.ok !== true) {
-    throw new Error(`MCP healthz is not ok; ok=${health?.ok}`);
-  }
-  if (health?.mode !== 'dist') {
-    throw new Error(`MCP widget mode is not dist; mode=${health?.mode ?? 'missing'}`);
-  }
-  if (health?.agentService?.productionReady !== true) {
-    throw new Error(
-      `MCP agent service is not production-ready; reachable=${health?.agentService?.reachable === true}; provider=${health?.agentService?.provider ?? 'missing'}`,
-    );
-  }
-  if (health?.widgetArtifact?.productionReady !== true || health?.widgetArtifact?.distReady !== true) {
-    throw new Error('MCP widget artifact is not production-ready.');
-  }
-  if (!/assets\/index-[A-Za-z0-9_-]+\.js/.test(widgetHtml)) {
-    throw new Error('Production widget HTML does not reference a built assets/index-*.js bundle.');
-  }
-};
-
+// Empty requests exercise the retired surfaces without carrying a child prompt,
+// parent session, service token or generation arguments.
 export const runProductionWidgetDistPreflight = async ({
-  fetchImpl = fetch,
-  mcpBaseUrl = process.env.KIDBOT_REMOTE_MCP_URL,
-  timeoutMs = 30000,
+  fetchImpl = fetch, mcpBaseUrl = process.env.KIDBOT_REMOTE_MCP_URL, timeoutMs = 30000,
 } = {}) => {
-  const normalizedMcpBaseUrl = normalizeMcpBaseUrl(mcpBaseUrl);
-  const healthResponse = await fetchWithTimeout(fetchImpl, `${normalizedMcpBaseUrl}/healthz`, {}, timeoutMs);
-  const health = await readJson(healthResponse, 'MCP healthz');
-  const widgetResponse = await fetchWithTimeout(fetchImpl, `${normalizedMcpBaseUrl}/widget/`, {}, timeoutMs);
-  const widgetHtml = await readText(widgetResponse, 'MCP widget');
-
-  assertWidgetDistPreflight({ health, widgetHtml });
-
-  return {
-    ok: true,
-    mcpBaseUrl: normalizedMcpBaseUrl,
-    health: {
-      ok: health.ok,
-      mode: health.mode,
-      agentProvider: health.agentService?.provider ?? null,
-      agentReachable: health.agentService?.reachable ?? false,
-      agentProductionReady: health.agentService?.productionReady ?? false,
-      widgetProductionReady: health.widgetArtifact?.productionReady ?? false,
-      parentProfileMode: health.parentProfileStore?.mode ?? null,
-      parentProfileReady: health.parentProfileStore?.ready ?? null,
-    },
-    widget: {
-      builtAssetReference: widgetHtml.match(/assets\/index-[A-Za-z0-9_-]+\.js/)?.[0] ?? null,
-      htmlBytes: Buffer.byteLength(widgetHtml),
-    },
-  };
+  const base = normalizeMcpBaseUrl(mcpBaseUrl);
+  const probe = (path, method = 'GET') => fetchImpl(base + path, {
+    method, redirect: 'error', signal: AbortSignal.timeout(timeoutMs),
+  });
+  const healthResponse = await probe('/healthz');
+  if (!healthResponse.ok) throw new Error('Health endpoint unavailable.');
+  const health = await healthResponse.json();
+  if (health.ok !== true || health.mode !== 'dist' || health.familyPlay !== 'disabled' ||
+      health.legacyWidget !== 'retired' || health.agentService?.productionReady !== true ||
+      health.agentService?.legacyImageStorage !== 'retired' ||
+      health.widgetArtifact?.distReady !== true || health.widgetArtifact?.productionReady !== true) {
+    throw new Error('Service, artifact or family release controls are not ready.');
+  }
+  for (const path of ['/widget/', '/widget/index.html']) {
+    const response = await probe(path);
+    const html = await response.text();
+    if (response.status !== 200 || !/<main\s+data-kidbot-mode="activation-required"/i.test(html) ||
+        /<(?:script|iframe|input|form|object|embed|link)\b|\bon\w+\s*=/i.test(html) ||
+        !/microphone=\(\)/i.test(response.headers.get('permissions-policy') ?? '') ||
+        !/\bno-store\b/i.test(response.headers.get('cache-control') ?? '')) {
+      throw new Error('Retired widget content or privacy headers failed verification.');
+    }
+  }
+  if ((await probe('/widget/kidbot-fallback.js')).status !== 410) throw new Error('Legacy widget bundle remains reachable.');
+  const mcp = await probe('/mcp', 'POST');
+  if (mcp.status !== 403 || (await mcp.json()).error?.code !== 'first_party_activation_required') {
+    throw new Error('Legacy MCP denied posture is missing.');
+  }
+  return {ok: true, health: {mode: health.mode, familyPlay: health.familyPlay, legacyWidget: health.legacyWidget}};
 };
 
-const main = async () => {
+export const runRetirementCli = async () => {
   const options = parseArgs(process.argv.slice(2));
   const result = await runProductionWidgetDistPreflight(options);
   console.log(JSON.stringify(result, null, 2));
 };
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
-  main().catch((error) => {
+  runRetirementCli().catch((error) => {
     console.error(
       JSON.stringify(
         {

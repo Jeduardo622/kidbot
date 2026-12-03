@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import { pathToFileURL } from 'node:url';
+import { runRetirementCli } from './smoke-production-widget-dist-preflight.mjs';
 
 const defaultBaseUrl = 'https://kidbot-production.up.railway.app';
 const defaultTheme = 'A robot paints a rainbow garden';
@@ -32,42 +33,6 @@ const normalizeBaseUrl = (value) => {
   } catch {
     throw new Error('base URL must be a valid URL.');
   }
-};
-
-const parseArgs = (argv) => {
-  const options = {
-    baseUrl: process.env.KIDBOT_RAILWAY_BASE_URL,
-    panels: 2,
-    theme: defaultTheme,
-    timeoutMs: 180000,
-  };
-
-  for (let i = 0; i < argv.length; i += 1) {
-    const arg = argv[i];
-    if (arg === '--base-url') {
-      options.baseUrl = argv[++i];
-    } else if (arg === '--theme') {
-      options.theme = argv[++i] ?? options.theme;
-    } else if (arg === '--panels') {
-      options.panels = Number(argv[++i] ?? options.panels);
-    } else if (arg === '--timeout-ms') {
-      options.timeoutMs = Number(argv[++i] ?? options.timeoutMs);
-    } else {
-      throw new Error(`Unknown argument: ${arg}`);
-    }
-  }
-
-  if (!Number.isInteger(options.panels) || options.panels < 2 || options.panels > 8) {
-    throw new Error('--panels must be an integer from 2 through 8.');
-  }
-  if (!Number.isInteger(options.timeoutMs) || options.timeoutMs < 1000) {
-    throw new Error('--timeout-ms must be an integer of at least 1000.');
-  }
-
-  return {
-    ...options,
-    baseUrl: normalizeBaseUrl(options.baseUrl),
-  };
 };
 
 const fetchWithTimeout = async (fetchImpl, url, options = {}, timeoutMs = 30000) => {
@@ -149,12 +114,13 @@ const assertImageFetch = async ({ fetchImpl, imageUrl, timeoutMs }) => {
 
 export const runHostedProviderRoundtripSmoke = async ({
   baseUrl = defaultBaseUrl,
-  fetchImpl = fetch,
+  fetchImpl,
   panels = 2,
-  serviceToken = process.env.AGENT_SERVICE_TOKEN,
+  serviceToken,
   theme = defaultTheme,
   timeoutMs = 180000,
 } = {}) => {
+  if (!fetchImpl || fetchImpl === fetch) throw new Error('Archived smoke requires an isolated fixture transport.');
   const token = trimValue(serviceToken);
   if (!token) {
     throw new Error('AGENT_SERVICE_TOKEN is required for hosted provider roundtrip smoke.');
@@ -211,14 +177,8 @@ export const runHostedProviderRoundtripSmoke = async ({
   };
 };
 
-const main = async () => {
-  const options = parseArgs(process.argv.slice(2));
-  const result = await runHostedProviderRoundtripSmoke(options);
-  console.log(JSON.stringify(result, null, 2));
-};
-
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
-  main().catch((error) => {
+  runRetirementCli().catch((error) => {
     console.error(
       JSON.stringify(
         {

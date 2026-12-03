@@ -136,6 +136,7 @@ test('production workflow wires Railway hosted smoke behind protected production
 
   assert.match(workflow, /workflow_dispatch:/);
   assert.match(workflow, /environment:\s*production/);
-  assert.match(workflow, /secrets\.KIDBOT_AGENT_SERVICE_TOKEN/);
-  assert.match(workflow, /pnpm run smoke:railway-provider-roundtrip/);
+  assert.match(workflow, /secrets\.KIDBOT_REMOTE_MCP_URL/);
+  assert.match(workflow, /node scripts\/smoke-production-widget-dist-preflight\.mjs/);
+  assert.doesNotMatch(workflow, /AGENT_SERVICE_TOKEN|smoke:railway-provider-roundtrip|inputs.base_url/);
 });

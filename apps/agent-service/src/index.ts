@@ -26,6 +26,7 @@ import { createLogSubject } from './privacyLog.js';
 import { readImageStorageReadiness } from './readiness.js';
 import { resolveRelease } from './release.js';
 import { createDrain } from './shutdown.js';
+import { legacyAgentEnabled, legacyAgentGate } from './activatedAgent.js';
 import { runBoundedRequest } from './requestDeadline.js';
 import { safeFallbackSvg, validateColoringSvg } from './svgSafety.js';
 import {
@@ -48,6 +49,9 @@ import {
 const app = express();
 const config = parseAgentServiceConfig();
 app.set('trust proxy', config.trustProxy ? 1 : false);
+// Hosted execution remains closed until an approved private control-service installation is released.
+app.use('/internal/execute-job',(_req,res)=>res.status(503).json({error:{code:'processing_disabled'}}));
+app.use(['/voice','/story-panels','/coloring-outline','/science-sim','/generated-images'],legacyAgentGate);
 app.use(cors());
 app.use(express.json({ limit: '1mb' }));
 
@@ -63,10 +67,10 @@ const {
 } = config;
 const release = resolveRelease();
 const providerFailurePolicy = parseProviderFailurePolicy(process.env);
-const imageAssetStorageConfig = parseImageAssetStorageConfig(process.env);
-const imageAssetStore = createImageAssetStore(imageAssetStorageConfig);
+const imageAssetStorageConfig = legacyAgentEnabled() ? parseImageAssetStorageConfig(process.env) : null;
+const imageAssetStore = imageAssetStorageConfig ? createImageAssetStore(imageAssetStorageConfig) : null;
 
-if (imageAssetStorageConfig.mode !== 'data-url') {
+if (imageAssetStorageConfig && imageAssetStorageConfig.mode !== 'data-url') {
   void cleanupExpiredImageAssets(imageAssetStorageConfig);
 }
 
@@ -124,7 +128,7 @@ app.get('/healthz', (_req, res, next) => {
     const id = correlationId();
     res.locals.correlationId = id;
     const [limiter, imageStorage] = await Promise.all([
-      rateLimitStore.readiness(), readImageStorageReadiness(imageAssetStorageConfig),
+      rateLimitStore.readiness(), imageAssetStorageConfig ? readImageStorageReadiness(imageAssetStorageConfig) : {mode:'retired',ready:true},
     ]);
     const ready = !draining && limiter.ready && imageStorage.ready;
     const body = {
@@ -146,7 +150,7 @@ app.get('/healthz', (_req, res, next) => {
 });
 
 app.get('/generated-images/:filename([a-f0-9-]+\\.png)', (req, res) => {
-  if (imageAssetStorageConfig.mode !== 'local') {
+  if (imageAssetStorageConfig?.mode !== 'local') {
     res.status(404).json({ error: 'Not Found', correlationId: correlationId() });
     return;
   }
@@ -494,6 +498,7 @@ app.post(
   '/story-panels',
   storyRateLimit,
   withValidation<StoryRequest>(storyRequestSchema, async (payload, signal) => {
+    if (!imageAssetStore || !imageAssetStorageConfig) throw new ProviderUnavailableError();
     if (useStub) {
       return stubStory(payload);
     }
@@ -559,7 +564,7 @@ app.use((err: Error, _req: express.Request, res: express.Response, _next: expres
 
 export const start = () => {
   let cleanupTimer: NodeJS.Timeout | undefined;
-  if (imageAssetStorageConfig.mode !== 'data-url' && process.env.NODE_ENV !== 'test') {
+  if (imageAssetStorageConfig && imageAssetStorageConfig.mode !== 'data-url' && process.env.NODE_ENV !== 'test') {
     cleanupTimer = setInterval(
       () => void cleanupExpiredImageAssets(imageAssetStorageConfig),
       Math.min(imageAssetStorageConfig.ttlMs, 60 * 60 * 1_000),

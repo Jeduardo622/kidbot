@@ -1,8 +1,10 @@
-import { createHmac } from 'node:crypto';
+import { createHmac, randomInt } from 'node:crypto';
+import { once } from 'node:events';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
-import type { AddressInfo } from 'node:net';
+import type { Server } from 'node:http';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import express from 'express';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 vi.setConfig({ testTimeout: 15_000 });
@@ -27,6 +29,8 @@ const ENV_KEYS = [
   'KIDBOT_SUPABASE_SERVICE_ROLE_KEY',
   'KIDBOT_SUPABASE_IMAGE_BUCKET',
   'KIDBOT_SUPABASE_IMAGE_PREFIX',
+  'RAILWAY_SERVICE_ID',
+  'RAILWAY_ENVIRONMENT_ID',
   'RATE_LIMIT_STORE',
   'REDIS_URL',
 ] as const;
@@ -69,29 +73,29 @@ const withEnv = async <T>(
 };
 
 const withServer = async (
-  app: {
-    listen: (port: number) => {
-      close: (callback: (error?: Error) => void) => void;
-      address: () => AddressInfo | string | null;
-    };
-  },
+  app: { listen(port: number, host: string): Server },
   run: (baseUrl: string) => Promise<void>,
 ) => {
-  const server = app.listen(0);
-  const address = server.address() as AddressInfo;
-  const baseUrl = `http://127.0.0.1:${address.port}`;
-  try {
-    await run(baseUrl);
-  } finally {
-    await new Promise<void>((resolve, reject) => {
-      server.close((error) => {
-        if (error) {
-          reject(error);
-          return;
-        }
-        resolve();
+  // Some system ephemeral ranges include ports (e.g. 10080) rejected by Fetch.
+  // Bind the real server directly in the private range so no other process can take its port.
+  for (let attempt = 1; ; attempt++) {
+    const port = randomInt(49152, 65536);
+    const server = app.listen(port, '127.0.0.1');
+    try {
+      await once(server, 'listening');
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code;
+      if (attempt >= 16 || (code !== 'EADDRINUSE' && code !== 'EACCES')) throw error;
+      continue;
+    }
+    try {
+      await run(`http://127.0.0.1:${port}`);
+    } finally {
+      await new Promise<void>((resolve, reject) => {
+        server.close((error) => error ? reject(error) : resolve());
       });
-    });
+    }
+    return;
   }
 };
 
@@ -113,6 +117,31 @@ const createTempDir = async () => {
 };
 
 describe('service auth boundary', () => {
+  it('holds a Fetch-compatible loopback listener even if the first port is occupied', async () => {
+    const app = express();
+    app.get('/', (_req, res) => res.send('fixture'));
+    await withServer(app, async (occupiedUrl) => {
+      const occupiedPort = Number(new URL(occupiedUrl).port);
+      let triedOccupiedPort = false;
+      const listener = {
+        listen(port: number, host: string) {
+          expect(port).toBeGreaterThanOrEqual(49152);
+          expect(host).toBe('127.0.0.1');
+          if (!triedOccupiedPort) {
+            triedOccupiedPort = true;
+            return app.listen(occupiedPort, host);
+          }
+          return app.listen(port, host);
+        },
+      };
+      await withServer(listener, async (url) => {
+        expect(url).not.toBe(occupiedUrl);
+        expect(await (await fetch(url)).text()).toBe('fixture');
+      });
+      expect(triedOccupiedPort).toBe(true);
+    });
+  });
+
   it('fails startup when token is required but missing', async () => {
     await withEnv(
       {
@@ -443,6 +472,28 @@ describe('service auth boundary', () => {
     );
   });
 
+  it('retired hosted agent has no startup or health dependency on legacy public storage',async()=>{
+    await withEnv({NODE_ENV:'test',RAILWAY_SERVICE_ID:'owned-fixture',AGENT_SERVICE_TOKEN:'test-service-token',
+      KIDBOT_IMAGE_STORAGE_MODE:'supabase'},async()=>{
+      const mod=await import('../index.js');
+      await withServer(mod.app,async base=>{
+        const health=await (await fetch(base+'/healthz')).json() as {imageStorage?:unknown};
+        expect(health.imageStorage).toEqual({mode:'retired',ready:true});
+        for (const path of ['/voice', '/story-panels', '/coloring-outline', '/science-sim']) {
+          const response = await fetch(base + path, {
+            method: 'POST',
+            headers: { authorization: 'Bearer test-service-token', 'content-type': 'application/json' },
+            body: '{',
+          });
+          expect(response.status).toBe(403);
+          expect(await response.json()).toEqual({ error: { code: 'first_party_activation_required' } });
+        }
+        const image = await fetch(base + '/generated-images/00000000-0000-4000-8000-000000000000.png');
+        expect(image.status).toBe(403);
+        expect((await fetch(base+'/internal/execute-job',{method:'POST'})).status).toEqual(503);
+      });
+    });
+  });
   it('reports unready image storage without disclosing its path', async () => {
     await withEnv({
       NODE_ENV: 'test', FALLBACK_WIDGET: '0', AGENT_SERVICE_TOKEN: 'test-service-token',

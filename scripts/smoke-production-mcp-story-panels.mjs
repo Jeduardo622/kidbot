@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import { pathToFileURL } from 'node:url';
+import { runRetirementCli } from './smoke-production-widget-dist-preflight.mjs';
 
 const defaultTheme = 'A robot paints a rainbow garden';
 
@@ -35,42 +36,6 @@ const normalizeMcpBaseUrl = (value) => {
   } catch {
     throw new Error('MCP base URL must be a valid URL.');
   }
-};
-
-const parseArgs = (argv) => {
-  const options = {
-    mcpBaseUrl: process.env.KIDBOT_REMOTE_MCP_URL,
-    panels: 2,
-    theme: defaultTheme,
-    timeoutMs: 180000,
-  };
-
-  for (let i = 0; i < argv.length; i += 1) {
-    const arg = argv[i];
-    if (arg === '--mcp-url') {
-      options.mcpBaseUrl = argv[++i];
-    } else if (arg === '--theme') {
-      options.theme = argv[++i] ?? options.theme;
-    } else if (arg === '--panels') {
-      options.panels = Number(argv[++i] ?? options.panels);
-    } else if (arg === '--timeout-ms') {
-      options.timeoutMs = Number(argv[++i] ?? options.timeoutMs);
-    } else {
-      throw new Error(`Unknown argument: ${arg}`);
-    }
-  }
-
-  if (!Number.isInteger(options.panels) || options.panels < 2 || options.panels > 8) {
-    throw new Error('--panels must be an integer from 2 through 8.');
-  }
-  if (!Number.isInteger(options.timeoutMs) || options.timeoutMs < 1000) {
-    throw new Error('--timeout-ms must be an integer of at least 1000.');
-  }
-
-  return {
-    ...options,
-    mcpBaseUrl: normalizeMcpBaseUrl(options.mcpBaseUrl),
-  };
 };
 
 const fetchWithTimeout = async (fetchImpl, url, options = {}, timeoutMs = 30000) => {
@@ -167,12 +132,13 @@ const assertImageFetch = async ({ fetchImpl, imageUrl, timeoutMs }) => {
 };
 
 export const runProductionMcpStoryPanelsSmoke = async ({
-  fetchImpl = fetch,
+  fetchImpl,
   mcpBaseUrl = process.env.KIDBOT_REMOTE_MCP_URL,
   panels = 2,
   theme = defaultTheme,
   timeoutMs = 180000,
 } = {}) => {
+  if (!fetchImpl || fetchImpl === fetch) throw new Error('Archived smoke requires an isolated fixture transport.');
   const normalizedMcpBaseUrl = normalizeMcpBaseUrl(mcpBaseUrl);
   const healthResponse = await fetchWithTimeout(fetchImpl, `${normalizedMcpBaseUrl}/healthz`, {}, 30000);
   const health = await readJson(healthResponse, 'MCP healthz');
@@ -233,14 +199,8 @@ export const runProductionMcpStoryPanelsSmoke = async ({
   };
 };
 
-const main = async () => {
-  const options = parseArgs(process.argv.slice(2));
-  const result = await runProductionMcpStoryPanelsSmoke(options);
-  console.log(JSON.stringify(result, null, 2));
-};
-
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
-  main().catch((error) => {
+  runRetirementCli().catch((error) => {
     console.error(
       JSON.stringify(
         {
