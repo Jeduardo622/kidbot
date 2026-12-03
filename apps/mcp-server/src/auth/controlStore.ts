@@ -28,6 +28,7 @@ export async function withControlTransaction<T>(
 
 export const controlMigrations = [
   '001_accounts.sql', '002_devices.sql', '003_work.sql', '004_identity.sql', '004_parent_entry.sql',
+  '005_pairing.sql', '006_work_runtime.sql', '007_consent_ui.sql', '008_privacy.sql', '009_operations.sql',
 ] as const;
 
 /** Explicit operator operation. The application never migrates a store at startup. */

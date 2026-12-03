@@ -2,7 +2,7 @@
 
 ## Execution checkpoints
 
-Base is `c64734a4358b376116ae0cb1cc69acc9daa27f86`, the verified merge of PR #76. The local October design and its decision register govern the implementation. The selected journey covers children aged 4Ã¢â‚¬â€œ6, 7Ã¢â‚¬â€œ9 and 10Ã¢â‚¬â€œ12. Realtime voice remains deferred.
+Base is `c64734a4358b376116ae0cb1cc69acc9daa27f86`, the verified merge of PR #76. The local October design and its decision register govern the implementation. The selected journey covers children aged 4ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Å“6, 7ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Å“9 and 10ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Å“12. Realtime voice remains deferred.
 
 Each row is a release checkpoint. An entry marked pending still requires implementation or executed evidence. Protected changes require independent security, test and human review. Merging to main can deploy Railway services.
 
@@ -74,3 +74,13 @@ The identity candidate adds the managed OIDC authorization code flow, separate s
 | `node ../../node_modules/vitest/vitest.mjs run --environment jsdom src/standalone/Identity.test.tsx` in the widget package, 4 passed | Sign-in, verified contact, factor and recovery presentation and interrupted state |
 
 The OIDC client is pinned to 6.9.1. The isolated lockfile adds the client and its OAuth and JOSE dependencies. A production provider, verified recovery continuity method, private operator contact and production mail channel remain unapproved. The implementation includes no local password database.
+
+### Consent, device and deletion checkpoint
+
+The protected service-layer candidate adds verified receipt intake, explicit per-player purpose binding, pairing, renewable grants, scoped export and deletion, restore quarantine and aggregate operator reporting. No public listener or provider dispatch path mounts the new components in this checkpoint. The additive migration chain preserves existing schema checksums. The next release candidate must install access checks and retire the earlier play routes together.
+
+Independent review found that policy was checked only at final issuance, allowing parent approval or polling to disclose a player after processor approval lapsed. Approval and polling now check current retention, verifier and processor eligibility under the ownership locks. Failure commits only the rate-limit charge. Other reviews identified expired consent being displayed as enabled, stale approvals consuming new grant capacity, and retry after a lost approval response. PostgreSQL and HTTP regressions cover all three. Scope-bound export streaming rechecks authorization before each chunk. Offline restore replays the authenticated journal before any normal worker can claim or dispatch work.
+
+Focused commands are `node apps/mcp-server/test/support/run-control-tests.mjs control-verifier.test.mjs control-consent-ingestion.test.mjs control-pairing.test.mjs control-pairing-http.test.mjs control-privacy.test.mjs control-operations.test.mjs` and the widget's `FamilyConsent.test.tsx`. The third-party receipt is synthetic, all mail stays in a private test inbox and production family processing remains disabled. The preceding identity PR passed hosted Node 20 CI at `c0a0390` after its lock-barrier test was made compatible with Node 20.
+
+Consent renewal review on PR #79 reproduced a false withdrawal when replacing obsolete core and history bindings. Migration 007 now runs withdrawal side effects only for explicit termination. The PostgreSQL regression verifies history and assets survive routine replacement, old grant and job epochs cannot authorize work, and explicit withdrawal still revokes and schedules cleanup. The adjacent consent and work group passed 18 tests with zero skips.

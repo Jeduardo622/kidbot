@@ -80,8 +80,7 @@ export async function consumeApprovedDeviceInTransaction(
 
   const { rows: [usable] } = await client.query<{ parent_count: number; child_count: number }>(
     `SELECT count(*)::int AS parent_count, count(*) FILTER (WHERE child_id=$2)::int AS child_count
-     FROM kidbot.device_grant WHERE parent_id=$1 AND state='active'
-     AND expires_at_ms > $3 AND inactivity_expires_at_ms > $3`,
+     FROM kidbot.device_states($1,$3) WHERE effective_state='active'`,
     [subject.parent_id, subject.child_id, nowMs],
   );
   if (!usable || usable.parent_count >= policy.grantsPerParent || usable.child_count >= policy.grantsPerChild) {

@@ -2,13 +2,9 @@ import { randomUUID } from 'node:crypto';
 import type { PoolClient } from 'pg';
 import type { ControlHttpContext } from './controlHttp.js';
 import { withControlTransaction } from './controlStore.js';
+import { requireServingPermission } from './restoreGate.js';
 import type { ManagedParentOidc } from './parentIdentityOidc.js';
-import {
-  blindIndex,
-  openIdentity,
-  sealIdentity,
-  type ParentIdentityKeys,
-} from './parentIdentitySecrets.js';
+import { blindIndex, openIdentity, sealIdentity, type ParentIdentityKeys } from './parentIdentitySecrets.js';
 
 export type ParentMail =
   | { to: string; kind: 'recovery' | 'contact_verify'; code: string }
@@ -31,6 +27,7 @@ export interface ParentFactorAdapter {
   ): Promise<(FactorRequest & { verifiedAtMs: number; remainingStrongFactors: number }) | null>;
 }
 export interface ParentIdentityDependencies extends ControlHttpContext {
+  attestStoreReady: () => Promise<boolean>;
   oidc: ManagedParentOidc;
   identityKeys: ParentIdentityKeys;
   jurisdiction: string;
@@ -56,18 +53,16 @@ export async function finishConfirmedRecovery(
     [parentId, eligibleBy],
   );
   if (!attempt) return false;
-  await client.query(
-    "UPDATE kidbot.parent_account SET state='active',auth_not_before_ms=$2 WHERE id=$1",
-    [parentId, now],
-  );
+  await client.query("UPDATE kidbot.parent_account SET state='active',auth_not_before_ms=$2 WHERE id=$1", [
+    parentId,
+    now,
+  ]);
   await client.query(
     `UPDATE kidbot.child_profile c SET state='suspended' WHERE parent_id=$1 AND state='active'
     AND NOT EXISTS(SELECT 1 FROM kidbot.effective_child_consent(c.parent_id,c.id,'core_play',$2))`,
     [parentId, now],
   );
-  await client.query("UPDATE kidbot.recovery_attempt SET state='completed' WHERE id=$1", [
-    attempt.id,
-  ]);
+  await client.query("UPDATE kidbot.recovery_attempt SET state='completed' WHERE id=$1", [attempt.id]);
   return true;
 }
 export const contactIndex = (d: ParentIdentityDependencies, email: string): Buffer =>
@@ -109,15 +104,14 @@ export async function enqueueConsentNotice(
 }
 /** A lost delivery response retries with the same idempotency key. Expired codes are discarded. */
 export async function deliverNextParentMail(d: ParentIdentityDependencies): Promise<boolean> {
+  await requireServingPermission(d.attestStoreReady);
   const now = d.now();
   await Promise.all([
     d.pool.query('DELETE FROM kidbot.parent_login WHERE expires_at_ms <= $1', [now]),
     d.pool.query('DELETE FROM kidbot.action_proof WHERE expires_at_ms <= $1', [now]),
     d.pool.query('DELETE FROM kidbot.parent_contact_change WHERE expires_at_ms <= $1', [now]),
     d.pool.query('DELETE FROM kidbot.parent_factor_operation WHERE expires_at_ms <= $1', [now]),
-    d.pool.query('DELETE FROM kidbot.parent_auth_budget WHERE window_start_ms < $1', [
-      now - 86400000,
-    ]),
+    d.pool.query('DELETE FROM kidbot.parent_auth_budget WHERE window_start_ms < $1', [now - 86400000]),
   ]);
   await d.pool.query('DELETE FROM kidbot.parent_mail WHERE expires_at_ms <= $1', [now]);
   const lease = randomUUID();
@@ -136,9 +130,7 @@ export async function deliverNextParentMail(d: ParentIdentityDependencies): Prom
     // Serialize dispatch with deletion acceptance, in the same account-first lock order as erasure.
     const {
       rows: [parent],
-    } = await client.query('SELECT state FROM kidbot.parent_account WHERE id=$1 FOR SHARE', [
-      job.parent_id,
-    ]);
+    } = await client.query('SELECT state FROM kidbot.parent_account WHERE id=$1 FOR SHARE', [job.parent_id]);
     if (!parent || ['deleting', 'deleted'].includes(parent.state)) return false;
     const {
       rows: [row],
@@ -148,11 +140,8 @@ export async function deliverNextParentMail(d: ParentIdentityDependencies): Prom
       [job.id, job.parent_id, lease],
     );
     if (!row) return false;
-    const message = await openIdentity<ParentMail>(
-      d.identityKeys,
-      'adult-notice',
-      row.sealed_message,
-    );
+    const message = await openIdentity<ParentMail>(d.identityKeys, 'adult-notice', row.sealed_message);
+    await requireServingPermission(d.attestStoreReady);
     const timeLeft = Math.min(Number(row.expires_at_ms), Number(row.lease_until_ms)) - d.now();
     if (timeLeft <= 0) return false;
     await d.mail.deliver(job.id, message, AbortSignal.timeout(Math.min(10000, timeLeft)));
@@ -170,9 +159,7 @@ export async function authBudget(
 ): Promise<boolean> {
   const now = d.now();
   const start = now - (now % windowMs);
-  await client.query('DELETE FROM kidbot.parent_auth_budget WHERE window_start_ms < $1', [
-    now - 86400000,
-  ]);
+  await client.query('DELETE FROM kidbot.parent_auth_budget WHERE window_start_ms < $1', [now - 86400000]);
   const { rowCount } = await client.query(
     `INSERT INTO kidbot.parent_auth_budget(bucket,window_start_ms,count)
     VALUES($1,$2,1) ON CONFLICT(bucket) DO UPDATE SET
