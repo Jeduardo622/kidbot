@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { randomInt } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
+import { createInterface } from 'node:readline';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -92,10 +93,51 @@ const toolContractExpectations = {
   parent_profile_update: { title: 'Update Parent Profile', readOnlyHint: false, destructiveHint: true, openWorldHint: false, idempotentHint: false, appOnly: true, invalidParentAccess: true },
   parent_history_list: { title: 'List Parent History', readOnlyHint: false, destructiveHint: false, openWorldHint: false, idempotentHint: false, appOnly: true, invalidParentAccess: true },
 };
-const port = randomInt(3200, 3899);
-const baseUrl = `http://localhost:${port}`;
-const productionPort = randomInt(3900, 4599);
-const productionBaseUrl = `http://localhost:${productionPort}`;
+const privatePort = () => randomInt(49152, 65536);
+
+async function startFixture(env, firstPort = privatePort()) {
+  for (let attempt = 0; attempt < 16; attempt++) {
+    const port = attempt === 0 ? firstPort : privatePort();
+    const child = spawn(process.execPath, [serverEntry], {
+      env: { ...isolatedChildEnv, ...env, MCP_PORT: String(port) },
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    const stdout = createInterface({ input: child.stdout });
+    const stderr = createInterface({ input: child.stderr });
+    let bindConflict = false;
+    stderr.on('line', line => {
+      if (/listen (EADDRINUSE|EACCES):/.test(line)) bindConflict = true;
+    });
+    let timer;
+    try {
+      const ownsPort = await new Promise((resolve, reject) => {
+        child.once('error', reject);
+        child.once('close', code => {
+          if (bindConflict) resolve(false);
+          else reject(new Error(`MCP fixture exited during startup (status ${code})`));
+        });
+        stdout.on('line', line => {
+          if (line === `Kidbot MCP server listening on http://localhost:${port}`) resolve(true);
+        });
+        timer = setTimeout(() => {
+          child.kill('SIGKILL');
+          reject(new Error('MCP fixture startup timed out'));
+        }, 10_000);
+      });
+      if (ownsPort) return { child, url: `http://127.0.0.1:${port}` };
+    } finally {
+      clearTimeout(timer);
+      stdout.close();
+      stderr.close();
+      child.stdout.resume();
+      child.stderr.resume();
+    }
+  }
+  throw new Error('MCP fixture could not bind a private port');
+}
+
+let baseUrl;
+let productionBaseUrl;
 let serverProcess;
 let productionServerProcess;
 const schemaValidator = new AjvJsonSchemaValidator();
@@ -205,37 +247,27 @@ const assertWidgetResourceContract = (
 };
 
 before(async () => {
-  serverProcess = spawn(process.execPath, [serverEntry], {
-    cwd: process.cwd(),
-    env: {
-      ...isolatedChildEnv,
-      MCP_PORT: String(port),
-      FALLBACK_WIDGET: '1',
-      KIDBOT_LOCAL_DEV: '1',
-      MCP_REQUEST_CONTROL_STORE: 'memory',
-      NODE_ENV: 'test'
-    },
-    stdio: 'ignore'
-  });
+  ({ child: serverProcess, url: baseUrl } = await startFixture({
+    FALLBACK_WIDGET: '1',
+    KIDBOT_LOCAL_DEV: '1',
+    MCP_REQUEST_CONTROL_STORE: 'memory',
+    NODE_ENV: 'test',
+  }));
 
-  productionServerProcess = spawn(process.execPath, [serverEntry], {
-    cwd: process.cwd(),
-    env: {
-      ...isolatedChildEnv,
-      AGENT_SERVICE_TOKEN: 'a'.repeat(32),
-      FALLBACK_WIDGET: '0',
-      KIDBOT_LOCAL_DEV: '0',
-      KIDBOT_WIDGET_DOMAIN: 'https://kidbot-production.up.railway.app',
-      KIDBOT_WIDGET_RESOURCE_DOMAINS: 'https://rxnwualzddplucjhclij.supabase.co',
-      MCP_PORT: String(productionPort),
-      MCP_REQUEST_CONTROL_STORE: 'memory',
-      NODE_ENV: 'test',
-      PARENT_PROFILE_STORE: 'disabled',
-    },
-    stdio: 'ignore'
-  });
+  await waitForHealth();
+  // Start on the first fixture's occupied port to exercise bind-conflict recovery.
+  ({ child: productionServerProcess, url: productionBaseUrl } = await startFixture({
+    AGENT_SERVICE_TOKEN: 'a'.repeat(32),
+    FALLBACK_WIDGET: '0',
+    KIDBOT_LOCAL_DEV: '0',
+    KIDBOT_WIDGET_DOMAIN: 'https://kidbot-production.up.railway.app',
+    KIDBOT_WIDGET_RESOURCE_DOMAINS: 'https://rxnwualzddplucjhclij.supabase.co',
+    MCP_REQUEST_CONTROL_STORE: 'memory',
+    NODE_ENV: 'test',
+    PARENT_PROFILE_STORE: 'disabled',
+  }, Number(new URL(baseUrl).port)));
 
-  await Promise.all([waitForHealth(), waitForServer(productionBaseUrl)]);
+  await waitForServer(productionBaseUrl);
 });
 
 after(async () => {
@@ -248,6 +280,13 @@ after(async () => {
     ]);
   };
   await Promise.all([stop(serverProcess), stop(productionServerProcess)]);
+});
+
+test('fixture children bind distinct Fetch-safe ports after a collision', () => {
+  assert.notEqual(baseUrl, productionBaseUrl);
+  for (const url of [baseUrl, productionBaseUrl]) {
+    assert.ok(Number(new URL(url).port) >= 49152);
+  }
 });
 
 test('/mcp resources/list returns the current widget resource metadata', async () => {
