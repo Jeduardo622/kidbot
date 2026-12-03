@@ -2,29 +2,16 @@
 
 See [the v1 acceptance contract](docs/v1-acceptance.md) for the current product scope, release gates and implementation evidence.
 
-Product direction (2026-09-13): retain the child-facing 4–12 audience and plan standalone delivery, not an adult-operated ChatGPT app. See [child product direction and parent-identity options](docs/child-product-direction.md). The standalone delivery and recoverable parent identity are design work, not implemented capabilities.
-
-Kidbot is a safety-first creative playground for kids. This monorepo hosts the MCP bridge, the Kidbot web widget, and the kid-safe agent service.
-
-Release status: supervised-beta implementation, not public-launch approval. Voice uses typed text and optional browser speech, not Realtime audio. The current 4–12 audience is incompatible with the ChatGPT directory's under-13 targeting restriction; resolve distribution and privacy review before submission. See [release review](docs/release-review.md).
+Kidbot is a creative playground designed for children aged 4–12. Hosted play is retired in this release. The public widget displays a setup-unavailable message, and the hosted services deny generation and legacy asset delivery. Parent signup and device activation are unavailable on this host. Realtime voice remains deferred. See the [child product direction](docs/child-product-direction.md) and [release runbook](docs/deployment-runbook.md).
 
 ## Prerequisites
 
 - Node.js 20+
 - pnpm 8.15.8 (the lockfile/CI version)
 
-## Quickstart
+## Local prototype
 
-```bash
-pnpm install --frozen-lockfile
-cp .env.example .env            # then set OPENAI_API_KEY and AGENT_SERVICE_TOKEN
-pnpm run build:widget
-pnpm run dev
-```
-
-The `dev` script runs the widget (Vite), MCP server, and agent service together. Open the Vite URL it prints (usually `http://localhost:5173`): in development the widget installs a small bridge that forwards `window.openai.callTool` to the local MCP server (`VITE_MCP_URL`, default `http://localhost:3000/mcp`), so every tab works in a plain browser without ChatGPT. Once the services are running you can also connect them to ChatGPT or other MCP clients.
-
-The agent service refuses to start without `OPENAI_API_KEY` unless `FALLBACK_WIDGET=1` or `KIDBOT_STUB_PROVIDER=1` is set explicitly; stub content is fixed fixtures that ignore the request, so it must never be served by accident. Both `/healthz` endpoints report the live provider mode (`provider.mode` on agent-service, `agentService.provider` on MCP).
+For synthetic local development, use a private loopback workspace with `NODE_ENV=development`, `KIDBOT_LOCAL_DEV=1` and `FALLBACK_WIDGET=1`. Install dependencies with `pnpm install --frozen-lockfile`, build the widget with `pnpm run build:widget`, then start the services with `pnpm run dev`. Use invented inputs and typed text. The Vite URL printed by the dev server opens the prototype. Hosted services refuse the local prototype mode.
 
 ### Verification
 
@@ -100,135 +87,18 @@ The CLI does not write by default. `--output <path>` explicitly selects a direct
 - Authoritative recursive test run (packages with a `test` script): `pnpm -r --if-present run test`
 - MCP compatibility smoke test (not included in recursive `test`): `pnpm --filter mcp-server run test:compat`
 - CI-safe provider preflight config check: `pnpm run smoke:provider-preflight:ci`
-- Live provider preflight smoke test (requires real provider secrets and may generate images): `pnpm run smoke:provider-preflight`
-- Production MCP story panels smoke test (requires remote MCP URL and may generate images): `pnpm run smoke:production-mcp-story-panels`
-- Hosted Railway provider roundtrip smoke test (requires production agent-service auth and may generate images): `pnpm run smoke:railway-provider-roundtrip`
+- Production deployment and nightly checks use the retirement probe. It checks health, widget content and the empty-request MCP denial without generating images or creating profiles.
+
 - Root wrapper: `pnpm run test` (runs full recursive package tests when pnpm and workspace dependencies are detectable; otherwise falls back to smoke-only mode)
 - If the wrapper prints a smoke-only fallback warning, package Vitest suites were not executed.
 
-### Environment
+### Local service and legacy profile fixtures
 
-Copy `.env.example` to `.env` and provide any overrides:
+For the local prototype, `MCP_PORT` defaults to 3000 and `AGENT_PORT` to 4505. The test harness supplies its own credentials. The local Redis smoke requires a disposable Redis service you own and an explicit loopback `REDIS_URL`. Run `pnpm run smoke:parent-store-redis` to exercise synthetic profile and metadata-history operations. Run `pnpm run smoke:secured-posture` for the ordinary listener and `pnpm run smoke:provider-preflight:ci` for the secret-free config checks.
 
-```env
-OPENAI_API_KEY=
-AGENT_SERVICE_TOKEN=
-MCP_PORT=3000
-AGENT_PORT=4505
-AGENT_BASE_URL=
-FALLBACK_WIDGET=0
-KIDBOT_LOCAL_DEV=0
-KIDBOT_STUB_PROVIDER=0
-KIDBOT_TRUST_PROXY=
-RATE_LIMIT_STORE=redis
-REDIS_URL=redis://localhost:6379
-PROVIDER_FAILURE_POLICY=503
-PROVIDER_TIMEOUT_MS=120000
-PROVIDER_RETRIES=1
-KIDBOT_OPENAI_IMAGE_MODEL=gpt-image-2
-KIDBOT_IMAGE_STORAGE_MODE=local
-KIDBOT_IMAGE_STORAGE_DIR=.kidbot/generated-images
-KIDBOT_IMAGE_PUBLIC_BASE_URL=/generated-images
-KIDBOT_IMAGE_MAX_BYTES=2500000
-KIDBOT_IMAGE_TTL_SECONDS=86400
-KIDBOT_SUPABASE_URL=
-KIDBOT_SUPABASE_SERVICE_ROLE_KEY=
-KIDBOT_SUPABASE_IMAGE_BUCKET=kidbot-images
-KIDBOT_SUPABASE_IMAGE_PREFIX=story-panels
-PARENT_PROFILE_STORE=disabled
-PARENT_AUTH_SECRET=
-PARENT_HISTORY_RETENTION_DAYS=30
-PARENT_HISTORY_MAX_EVENTS=200
-KIDBOT_REMOTE_MCP_URL=
-```
+The prototype PIN, session selectors and legacy Redis profile tokens only support the historical fixtures. They establish neither parent identity nor verified parental consent. Published privacy information is available at [PRIVACY.md](PRIVACY.md) and at the service's `/privacy` endpoint.
 
-`KIDBOT_STUB_PROVIDER=1` is the only way to run the agent service without `OPENAI_API_KEY` outside fallback posture; it exists for posture smokes and must not be set in production. `KIDBOT_TRUST_PROXY` controls whether one reverse-proxy hop is trusted for client IPs in rate limiting; it defaults to on in production (Railway edge) and off elsewhere.
-
-Production secured posture requires a dedicated `AGENT_SERVICE_TOKEN`; do not reuse `OPENAI_API_KEY` as service auth. Generate a high-entropy token with:
-
-```bash
-openssl rand -base64 48
-```
-
-When `FALLBACK_WIDGET` is not `1` (secured posture), both `agent-service` and `mcp-server` must receive the same `AGENT_SERVICE_TOKEN`. Direct calls to `agent-service` must include both `Authorization: Bearer <AGENT_SERVICE_TOKEN>` and `x-kidbot-startup-posture: secured`. The MCP server sets both automatically for tool calls. Outside `NODE_ENV=test`, secured startup fails if the token is missing or shorter than 32 characters.
-
-For split-service production deploys, set `AGENT_BASE_URL` on MCP to the agent-service origin. If omitted, MCP keeps the local default `http://localhost:${AGENT_PORT}`.
-
-Start self-hosted Redis locally with:
-
-```bash
-docker compose -f docker-compose.redis.yml up -d
-```
-
-`RATE_LIMIT_STORE=redis` requires `REDIS_URL` and shares route buckets across service replicas. The agent service `/healthz` endpoint reports limiter readiness. `PROVIDER_FAILURE_POLICY=503` makes model-backed failures visible as degraded service responses; set it to `fallback` only when deterministic stub substitution is acceptable.
-
-Provider-backed story panel images default to `KIDBOT_IMAGE_STORAGE_MODE=local`, which writes generated PNGs under `.kidbot/generated-images`, returns `/generated-images/<id>.png` in the existing nullable `imageUrl` field, rejects images larger than `KIDBOT_IMAGE_MAX_BYTES`, and cleans expired assets after `KIDBOT_IMAGE_TTL_SECONDS`. Production requires `KIDBOT_IMAGE_TTL_SECONDS=86400` (24 hours) and fails startup on a conflicting value; development and test may use explicit shorter values. Set `KIDBOT_IMAGE_PUBLIC_BASE_URL` to the public origin/path that serves the agent-service `/generated-images` route when deployed behind a proxy. `KIDBOT_IMAGE_STORAGE_MODE=supabase` uploads generated PNGs to `KIDBOT_SUPABASE_IMAGE_BUCKET` under `KIDBOT_SUPABASE_IMAGE_PREFIX`, returns public Supabase Storage object URLs, and performs best-effort cleanup for expired `exp-...png` objects. In Supabase mode, leave `KIDBOT_IMAGE_PUBLIC_BASE_URL` empty so the service derives `https://<project-ref>.supabase.co/storage/v1/object/public/<bucket>`, or set it to that Supabase public object base explicitly; do not leave it at `/generated-images`. Keep `KIDBOT_SUPABASE_SERVICE_ROLE_KEY` server-only; never expose it to the widget or MCP iframe. `KIDBOT_IMAGE_STORAGE_MODE=data-url` keeps inline `data:image/png;base64,...` URLs for local compatibility but is not preferred for production MCP payload size. Image generation can take longer than short text calls, so `PROVIDER_TIMEOUT_MS=120000` is the documented provider-backed story-panel baseline.
-
-Before deploying, build both services and run the secured posture smoke check:
-
-```bash
-pnpm --filter @kidbot/agent-service run build
-pnpm --filter @kidbot/mcp-server run build
-pnpm run smoke:secured-posture
-```
-
-The smoke check starts local built services on ephemeral ports, verifies MCP can call agent-service with the shared token, and verifies unauthenticated, wrong-posture, and wrong-token calls fail.
-
-For CI-safe provider-backed story-panel config coverage, run:
-
-```bash
-pnpm run smoke:provider-preflight:ci
-```
-
-This non-live check validates the provider preflight helpers, timeout baseline, and expected image URL shape for `local`, `data-url`, and `supabase` storage modes without reading real secrets, calling OpenAI, starting services, or uploading images.
-
-For live provider-backed story-panel readiness, configure real local `.env` values for `OPENAI_API_KEY`, `AGENT_SERVICE_TOKEN`, and the selected image storage mode, then run:
-
-```bash
-pnpm run smoke:provider-preflight
-```
-
-The live provider preflight first calls OpenAI moderation with a harmless prompt, then starts local agent and MCP services on ephemeral ports, calls `story_panels`, verifies generated `imageUrl` values match the configured storage mode, and fetches the first generated image when the URL is fetchable. Use `pnpm run smoke:provider-preflight -- --moderation-only` for a cheaper key/quota check that does not generate images. The script fails fast if `.env` and `apps/agent-service/.env` contain mismatched provider secrets or if Supabase mode is configured to return local `/generated-images` URLs.
-
-After a Railway production deploy, run the manual `Production Railway Provider Roundtrip Smoke` GitHub Actions workflow. Store `KIDBOT_AGENT_SERVICE_TOKEN` as a protected production environment secret with the deployed agent-service `AGENT_SERVICE_TOKEN` value. The workflow defaults to `https://kidbot-production.up.railway.app`, checks `/healthz`, generates a two-panel story through `/story-panels`, verifies Supabase public image URLs, and fetches the first PNG without logging secrets or full image URLs.
-
-For production MCP connector coverage, run the manual `Production MCP Story Panels Smoke` GitHub Actions workflow. Store `KIDBOT_REMOTE_MCP_URL` as a protected production environment secret with the deployed MCP origin, with or without the `/mcp` suffix. The workflow checks MCP `/healthz`, calls the public MCP `story_panels` tool, verifies two Supabase public image URLs, and fetches the first PNG.
-
-### Parent/Session Safety MVP
-
-The source-backed privacy disclosure is published at [`PRIVACY.md`](PRIVACY.md) and served by the MCP server at `/privacy`. It identifies the OpenAI, Railway, Supabase, and browser speech data paths; the 30-day consented history and 24-hour image expiry target with periodic best-effort cleanup; deletion limitations; and the support contact. Privacy and legal review is required before public launch; this repository does not claim legal certification.
-
-The widget creates a local `sessionId`, uses the non-PII `profileId` value `local-default`, and stores the locked age band in ChatGPT widget state. Parent controls are gated by a 4-digit session PIN; the PIN is session-scoped widget state only and is not an account, authentication factor, persistent parent identity, or server-side access control.
-
-All child-facing tools use the locked widget age band. MCP and agent-service accept optional `sessionId`, `profileId`, and `ageBand` metadata, and default omitted `ageBand` to `7-9` behaviorally. Secured request summaries use keyed pseudonymous session/profile references and never log raw IDs, prompts, tokens, PINs, generated content, or full image URLs; local fallback summaries omit those references. With explicit parent consent and Redis enabled, Kidbot stores parent profiles and metadata-only session history for the configured 30-day retention period.
-
-To enable persistent parent profiles and metadata-only session history, set `PARENT_PROFILE_STORE=redis`, provide the same `REDIS_URL`, and set a high-entropy `PARENT_AUTH_SECRET`. Production requires `PARENT_HISTORY_RETENTION_DAYS=30` and fails startup on a conflicting value; development and test may use explicit shorter values. MCP issues a server-side parent access token after the widget parent PIN flow and stores only an HMAC hash of that token. This token gates saved profile settings and history reads/writes, but it is still not account identity. Saved history excludes prompts, responses, PINs, service tokens, and generated artifacts. MCP `/healthz` reports parent profile store readiness without exposing secrets or history.
-
-Generate the parent auth secret with:
-
-```bash
-openssl rand -base64 48
-```
-
-Before deploying Redis-backed parent storage, build the services and run the local Redis smoke:
-
-```bash
-pnpm --filter @kidbot/agent-service run build
-pnpm --filter @kidbot/mcp-server run build
-REDIS_URL=redis://localhost:6379 pnpm run smoke:parent-store-redis
-```
-
-The local smoke requires real Redis readiness, verifies `PARENT_AUTH_SECRET` fail-fast startup behavior, checks MCP `/healthz` reports `parentProfileStore.mode: "redis"` and `ready: true`, then creates, updates, and reads a disposable parent profile without storing prompts, responses, PINs, service tokens, generated artifacts, or parent access tokens in history.
-
-After deployment, set `KIDBOT_REMOTE_MCP_URL` to the deployed MCP origin, without `/mcp`, and run:
-
-```bash
-pnpm run smoke:parent-store-remote
-```
-
-The remote smoke uses only the deployed MCP URL. It never reads, sends, or logs `PARENT_AUTH_SECRET`; it proves secret-backed startup indirectly through Redis health plus successful parent profile create/update/history behavior. A degraded child-tool response is acceptable if it is recorded as safe metadata rather than treated as a safety block.
-
-GitHub Actions also includes the manual `Production Parent Store Smoke` workflow. Store `KIDBOT_REMOTE_MCP_URL` as a protected production environment secret before running it.
+The following voice, age-band, scrapbook and artwork notes describe the local prototype. Use the [deployment runbook](docs/deployment-runbook.md) for the hosted surface.
 
 ### Voice Playback Boundary
 
@@ -247,7 +117,7 @@ The "My Creations" tab keeps stories, coloring pages (composited PNG data URLs),
 ### Story Panel Artwork Boundary
 
 Story panels are image-generation-ready at the widget boundary: each panel preserves `imagePrompt` and nullable `imageUrl`, renders `imageUrl` when present, and otherwise shows a deterministic accessible placeholder. When `OPENAI_API_KEY` is configured and fallback mode is disabled, the agent service uses `KIDBOT_OPENAI_IMAGE_MODEL` to attach generated image URLs to `imageUrl` behind the existing `story_panels` contract. Local storage mode serves those URLs from `/generated-images` with payload size limits and expiry cleanup.
-For multi-instance production deploys, prefer `KIDBOT_IMAGE_STORAGE_MODE=supabase` or another external object store over local filesystem storage.
+Hosted direct generation and image delivery return HTTP 403. Historical public object URLs and cached copies require a separately authorized storage-owner inventory.
 
 ### Voice Capture Manual QA
 
@@ -268,102 +138,11 @@ Open the Vite widget URL printed by the dev server, usually `http://localhost:51
 - Unsupported browsers show disabled `Voice Input Unavailable`.
 - Typed input and the explicit `Speak` button still work after any capture error.
 
-### Railway Production Deploy
+### Railway production verification
 
-Railway is the first recommended production host for Kidbot because the repo currently runs long-lived Node/Express services plus Redis.
+A push to main can deploy services selected by the committed Railway watch patterns. Check the full merged SHA in CI and the affected Railway deployment records. The automatic Deploy Verify run checks the release commit reported by each affected service and the public retirement posture. MCP reports `familyPlay: disabled`. The private agent reports retired legacy image storage. The widget is scriptless with microphone access disabled, the fallback bundle returns HTTP 410 and an empty MCP request without Origin returns HTTP 403.
 
-Create one Railway project with:
-
-- `kidbot-agent-service`: use `apps/agent-service/railway.json` and its Dockerfile from the repository root; equivalent local build: `pnpm run build:production:agent`.
-- `kidbot-mcp-server`: use `apps/mcp-server/railway.json` and its Dockerfile from the repository root; equivalent local build: `pnpm run build:production:mcp` (includes the React widget and artifact gate).
-- `redis`: Railway Redis service/template.
-
-Set shared Railway env:
-
-```env
-NODE_ENV=production
-FALLBACK_WIDGET=0
-KIDBOT_LOCAL_DEV=0
-REDIS_URL=<Railway Redis private URL>
-```
-
-Set agent-service env:
-
-```env
-PORT=<Railway assigned port>
-AGENT_SERVICE_TOKEN=<same high-entropy service token as MCP>
-OPENAI_API_KEY=<production OpenAI key>
-RATE_LIMIT_STORE=redis
-PROVIDER_FAILURE_POLICY=503
-PROVIDER_TIMEOUT_MS=120000
-KIDBOT_OPENAI_IMAGE_MODEL=gpt-image-2
-KIDBOT_IMAGE_STORAGE_MODE=supabase
-KIDBOT_IMAGE_STORAGE_DIR=.kidbot/generated-images
-KIDBOT_IMAGE_PUBLIC_BASE_URL=https://<project-ref>.supabase.co/storage/v1/object/public/kidbot-images
-KIDBOT_IMAGE_MAX_BYTES=2500000
-KIDBOT_IMAGE_TTL_SECONDS=86400
-KIDBOT_SUPABASE_URL=<Supabase project URL>
-KIDBOT_SUPABASE_SERVICE_ROLE_KEY=<server-only Supabase service role key>
-KIDBOT_SUPABASE_IMAGE_BUCKET=kidbot-images
-KIDBOT_SUPABASE_IMAGE_PREFIX=story-panels
-```
-
-Set MCP env:
-
-```env
-MCP_PORT=<Railway assigned port>
-AGENT_BASE_URL=<agent-service Railway private URL, or public HTTPS URL if private DNS is unavailable>
-AGENT_SERVICE_TOKEN=<same high-entropy service token as agent-service>
-KIDBOT_WIDGET_DOMAIN=https://<public MCP service domain>
-KIDBOT_WIDGET_RESOURCE_DOMAINS=https://<project-ref>.supabase.co
-REDIS_URL=<Railway Redis private URL>
-MCP_REQUEST_CONTROL_STORE=redis
-MCP_CALLER_REQUESTS_PER_MINUTE=60
-MCP_NETWORK_REQUESTS_PER_MINUTE=120
-MCP_GLOBAL_REQUESTS_PER_MINUTE=600
-MCP_CALLER_COST_PER_MINUTE=60
-MCP_NETWORK_COST_PER_MINUTE=120
-MCP_GLOBAL_COST_PER_MINUTE=600
-MCP_CALLER_CONCURRENCY=2
-MCP_NETWORK_CONCURRENCY=4
-MCP_GLOBAL_CONCURRENCY=8
-MCP_AGENT_REQUEST_TIMEOUT_MS=35000
-MCP_AGENT_STORY_REQUEST_TIMEOUT_MS=185000
-PARENT_PROFILE_STORE=redis
-PARENT_AUTH_SECRET=<high-entropy parent secret>
-PARENT_HISTORY_RETENTION_DAYS=30
-PARENT_HISTORY_MAX_EVENTS=200
-```
-
-Widget CSP values must be exact HTTPS origins without paths or wildcards. Use the public MCP service origin for `KIDBOT_WIDGET_DOMAIN`; list any additional widget asset origins in `KIDBOT_WIDGET_RESOURCE_DOMAINS`, separated by commas.
-
-The MCP server reserves caller, server-derived network, and deployment-global request, provider-cost, and concurrency capacity atomically in Redis before each tool call. Story cost includes text/moderation work plus the requested image count, and story image generation is limited to two provider calls at a time. Production fails closed if the Redis control store is unavailable. MCP deadlines cancel the downstream agent request, and agent-service forwards cancellation into OpenAI SDK calls.
-
-Agent total request budgets default to 30 seconds (`AGENT_REQUEST_TIMEOUT_MS`) and 180 seconds for stories (`AGENT_STORY_REQUEST_TIMEOUT_MS`). MCP outer budgets default to 35/185 seconds, and concurrency leases outlive the longest outer budget. These are deadlines, not latency promises. If overriding budgets, keep the MCP values greater than the corresponding agent totals; provider retries and storage share the total budget. See [deployment and rollback checks](docs/deployment-runbook.md).
-
-Only expose the MCP service publicly for ChatGPT and the remote smoke. Keep agent-service private where Railway supports it; if a public agent URL is temporarily needed, `AGENT_SERVICE_TOKEN` and the secured startup posture still protect direct calls. Railway private networking is IPv6-only; set MCP's `AGENT_BASE_URL` to `http://<agent private domain>:<AGENT_PORT>` and confirm `agentService.reachable` on the MCP `/healthz` before removing the agent's public domain.
-
-Optional MCP env:
-
-```env
-KIDBOT_MCP_ALLOWED_ORIGINS=https://chatgpt.com,https://chat.openai.com
-```
-
-Browser origins allowed to call `/mcp`. In production this defaults to the ChatGPT origins plus `KIDBOT_WIDGET_DOMAIN`, so the endpoint is bounded even when nothing is set; setting it replaces that list. A request with no `Origin` header is a server-to-server MCP client and always passes, so tool calls from ChatGPT are unaffected. An unlisted browser origin is refused with 403 before it can spend admission budget. `/healthz` reports `originPolicy` and `release.commit`.
-
-After each production deploy, run the manual `Production Railway Provider Roundtrip Smoke` workflow before treating provider-backed story panels as healthy. The workflow requires the protected production environment secret `KIDBOT_AGENT_SERVICE_TOKEN` and may generate provider images.
-
-### Production Monitoring
-
-| Workflow | Trigger | What it proves | Cost |
-|---|---|---|---|
-| `Deploy Verify` | push to main | The services that push could redeploy report the pushed commit, with a production-ready posture | none |
-| `Nightly Production Smoke` | daily 09:17 UTC | Release posture, widget artifact, one provider-backed story; opens a `nightly-smoke` issue on failure | 2 images |
-| `Provider Output Evaluation` | Mondays 08:40 UTC | Real model output scored with the deterministic rubric | a few completions |
-
-`Deploy Verify` derives which services to hold to the new commit from the committed Railway watch patterns, so a docs-only push does not wait for a rebuild that will never happen. It and the nightly smoke need the `KIDBOT_REMOTE_MCP_URL` production secret. The provider evaluation needs an `OPENAI_API_KEY` production secret.
-
-Checks a workflow cannot make, such as whether the widget actually works in the ChatGPT iframe on a phone, are in the [host validation checklist](docs/chatgpt-host-validation.md).
+The nightly and manual legacy smoke workflows exercise these zero-generation checks. Preserve the existing private agent boundary. For a failed release, keep ingress closed and roll forward with a reviewed image that preserves denial. Any rollback image must already demonstrate the same retirement behavior. Follow the [operator runbook](docs/deployment-runbook.md) for evidence and historical asset quarantine.
 
 ### Provider-Backed Evaluation
 
@@ -376,19 +155,11 @@ pnpm run eval:ai:provider          # scores the recording with the same rubric
 
 Recordings land in `evals/snapshots/`, which is gitignored: model output is scored, not committed. A snapshot that drifts from the corpus fails loudly rather than silently scoring fewer cases.
 
-### Ngrok (optional)
 
-To expose the MCP server externally for ChatGPT Developer Mode connectors:
 
-```bash
-npx ngrok http 3000
-```
+### Local zero-install prototype
 
-Use the forwarded HTTPS URL and append `/mcp` when registering the connector endpoint.
-
-### Zero-Install Mode (fallback)
-
-If installs are blocked, you can still preview the widget and flows:
+If installs are blocked, preview the synthetic widget locally:
 
 - Open the fallback widget directly:
   - `apps/web-widget/dist/kidbot-fallback.html` in a browser
@@ -405,11 +176,7 @@ If installs are blocked, you can still preview the widget and flows:
 - CLI shims:
   - `export PATH="$PWD/bin:$PATH"` to use the zero-install `eslint` and `tsc` wrappers
 
-When you regain installs, exit fallback:
-
-- Set `FALLBACK_WIDGET=0`, build widget, run `pnpm run dev`.
-
-(If TypeScript can’t run, keep the static HTML route as the primary experience.)
+When dependencies are available, use the local prototype setup above.
 
 ## Repository Layout
 
