@@ -661,7 +661,7 @@ test('privacy route publishes the source-backed data and retention contract', as
       .replace(/&gt;/g, '>')
       .replace(/&quot;/g, '"')
       .replace(/&#39;/g, "'")
-      .replace(/&rsquo;/g, 'â€™');
+      .replace(/&rsquo;/g, '\u2019');
     const normalizeDisclosure = (value) => decodeHtml(value)
       .replace(/<head>[\s\S]*?<\/head>/gi, ' ')
       .replace(/<[^>]+>/g, ' ')
