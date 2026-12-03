@@ -28,23 +28,12 @@ export interface StoryGenerationOptions {
   signal?: AbortSignal;
 }
 
-const buildPanelCaption = (
-  theme: string,
-  toneNote: string,
-  index: number,
-): string => {
-  const intro = ['First', 'Next', 'Then', 'After that', 'Almost there', 'Finally'][
-    Math.min(index, 5)
-  ];
-
-  return `${intro}, ${theme.toLowerCase()} (${toneNote.toLowerCase()})`.slice(0, 160);
-};
-
 /** Theme plus the continuation caption, moderated together as one input. */
 export const storyModerationInput = (request: StoryRequest): string =>
   request.continueFrom ? `${request.theme}\n${request.continueFrom}` : request.theme;
 
 type Scene = readonly [title: string, caption: string];
+type Adventure = { cue?: RegExp; opening: Scene[]; next: Scene[] };
 
 // These short scenes join the different adventures in a shared ending.
 const keepsakeScenes: Scene[] = [
@@ -62,66 +51,80 @@ const keepsakeScenes: Scene[] = [
   ['Room for Tomorrow', 'They signed the little book with star shapes and saved its last page for another adventure.'],
 ];
 
-function continueLocalStory(theme: string, lastCaption: string, count: number): StoryPanel[] {
-  // Reuse a named lead when the premise introduces one ("Mira and Pip ...").
-  const lead = theme.match(/^(\p{Lu}\p{Ll}+(?: \p{Lu}\p{Ll}+)*) and\b/u)?.[1] ?? 'One friend';
+const createPanels = (request: StoryRequest): StoryPanel[] => {
+  const { theme, continueFrom, ageBand = '7-9' } = request;
+  const subject = theme.match(/^(\p{Lu}\p{Ll}+(?: \p{Lu}\p{Ll}+)*) and\b/u)?.[1]
+    ?? theme.match(/^([\p{L}'’-]+(?: [\p{L}'’-]+){0,3}) (?:finds?|helps?|shares?)\b/iu)?.[1];
+  const protagonist = subject && subject.length <= 40 ? subject : undefined;
+  const lead = protagonist ?? 'One friend';
   const light = /\bfirefl(?:y|ies)\b/i.test(theme) ? 'a firefly' : 'a little light';
-  const openings: { cue: RegExp; scenes: Scene[] }[] = [
-    { cue: /\b(lanterns?|firefl(?:y|ies)|parade|glow)\b/i, scenes: [
+  const guide = /\bmoths?\b/i.test(theme) ? 'A tiny moth' : 'A friend';
+  const turn = {
+    '4-6': 'A light winked in the dark.',
+    '7-9': 'Beyond the trees, a light winked and went dark.',
+    '10-12': 'The drums grew louder, but the lights vanished around the curve.',
+  }[ageBand];
+  const adventures: Adventure[] = [
+    { cue: /\b(lanterns?|firefl(?:y|ies)|parade|glow)\b/i, opening: [
+      ['Under a Leaf', `${lead} spotted ${light} under a leaf at dusk.`],
+      ['The Missing Drums', '"I lost the parade," came a small voice. "Can you hear its drums?"'],
+      ['A Ribbon on the Gate', `${guide} spotted a lantern ribbon on the gate. Its tail pointed down the lane.`],
+      ['Around the Bend', `${lead} carried a lantern to the bend. ${turn}`],
+    ], next: [
       ['Two Blinks', `${lead} held a lantern high. Across the bend, ${light} blinked twice.`],
       ['An Answering Light', 'Two blinks answered from down the path. The friends followed the lights and caught up with the others.'],
     ] },
-    { cue: /\b(seeds?|sprouts?|garden|planted)\b/i, scenes: [
+    { cue: /\b(seeds?|sprouts?|garden|planted)\b/i, opening: [
+      ['The Split Packet', `${lead} found a seed packet with a split seam. A seed rolled out.`],
+      ['One Empty Pot', 'The seed stopped beside an empty pot. The friends filled it with soil.'],
+      ['A Thumbprint', 'One thumb made a little hole. In went the seed, with soil tucked over it.'],
+      ['Rain for One', 'They poured a capful of water into the pot and set it in the sun.'],
+    ], next: [
       ['A Green Tip', 'A green tip poked out of the soil. The friends marked its spot with a smooth stone.'],
       ['A Morning Visitor', 'A ladybug landed on the stone, then climbed onto the new leaf. Everyone leaned in to see.'],
     ] },
-    { cue: /\b(snacks?|picnic|berries|cookies?)\b/i, scenes: [
+    { cue: /\b(snacks?|picnic|berries|cookies?)\b/i, opening: [
+      ['A Shady Spot', `${lead} set a picnic basket under a tree and spread out a cloth.`],
+      ['An Extra Guest', 'A shy guest peeked out from behind the basket. Every plate was full.'],
+      ['A Leaf for a Plate', 'The friends found a wide leaf and set it beside their plates.'],
+      ['Pass It Along', 'Each friend put a bite on the leaf. The guest slid closer to the circle.'],
+    ], next: [
       ['One Snack Left', 'One snack was left in the basket. The friends broke it into little pieces to share.'],
       ['The Last Crumb', 'An ant lifted the last crumb. They watched it carry the crumb all the way home.'],
     ] },
   ];
-  const fallback: Scene[] = [
+  const fallback: Adventure = { opening: [
+    ['The Drawing', `The friends found a drawing called “${theme.trim()}”.`],
+    ['A Loose Corner', 'One corner of the picture lifted in the breeze. A friend caught it before it flew away.'],
+    ['Paper Wings', 'They folded the picture into a bird. The lines of the drawing ran along its wings.'],
+    ['First Flight', 'They let the paper bird go. It looped over a tree and sailed out of sight.'],
+  ], next: [
     ['A Soft Tap', 'Tap, tap! A folded paper bird landed at their feet with a note under one wing.'],
     ['Under the Wing', 'The note asked for a new wingtip. The friends fixed its fold, and the bird glided back.'],
-  ];
-  const opening = openings.find(({ scenes }) => scenes.some(([, caption]) => caption === lastCaption))
-    ?? openings.find(({ cue }) => cue.test(lastCaption))
-    ?? openings.find(({ cue }) => cue.test(theme));
-  const scenes = [...(opening?.scenes ?? fallback), ...keepsakeScenes];
-  // The last displayed caption is our cursor; the local demo stores no story history.
-  const start = scenes.findIndex(([, caption]) => caption === lastCaption) + 1;
-  return Array.from({ length: count }, (_, index) => {
+  ] };
+  // Exact matches resume the story even when the last scene contains another
+  // adventure's cue. Older boards and custom captions join at the follow-up.
+  const known = continueFrom && [...adventures, fallback].find(({ opening, next }) =>
+    [...opening, ...next].some(([, caption]) => caption === continueFrom));
+  const adventure = known || adventures.find(({ cue }) => continueFrom && cue?.test(continueFrom))
+    || adventures.find(({ cue }) => cue?.test(theme)) || fallback;
+  const scenes = [...adventure.opening, ...adventure.next, ...keepsakeScenes];
+  let start = 0;
+  if (continueFrom) {
+    const previous = scenes.findIndex(([, caption]) => caption === continueFrom);
+    start = previous < 0 ? adventure.opening.length : previous + 1;
+  }
+  return Array.from({ length: request.panels }, (_, index) => {
     const [title, caption] = scenes[(start + index) % scenes.length]!;
-    return { title, caption, imagePrompt: `${caption} Bright, friendly comic art.`, imageUrl: null };
-  });
-}
-
-const createPanels = (request: StoryRequest): StoryPanel[] => {
-  if (request.continueFrom) {
-    return continueLocalStory(request.theme, request.continueFrom, request.panels);
-  }
-  const tone = kidTone(request.ageBand ?? '7-9');
-  const prompts = [
-    'gentle wide-angle view',
-    'friendly close-up',
-    'action moment',
-    'heartwarming ending',
-  ];
-
-  const panels: StoryPanel[] = [];
-  const total = request.panels;
-
-  for (let i = 0; i < total; i += 1) {
-    const prompt = prompts[Math.min(i, prompts.length - 1)];
-    panels.push({
-      title: `${request.theme} — Panel ${i + 1}`,
-      caption: buildPanelCaption(request.theme, tone.vocabulary, i),
-      imagePrompt: `${request.theme} for kids, ${prompt}, bright colors`,
+    // Keep free-form premises visible once even when we cannot name their lead.
+    const openingTitle = index === 0 && !protagonist && adventure !== fallback ? theme : title;
+    return {
+      title: continueFrom ? title : `${openingTitle} — Panel ${index + 1}`,
+      caption,
+      imagePrompt: `${caption} Bright, friendly comic art.`,
       imageUrl: null,
-    });
-  }
-
-  return panels;
+    };
+  });
 };
 
 const repairPanels = (value: unknown, request: StoryRequest): StoryPanel[] | undefined => {
