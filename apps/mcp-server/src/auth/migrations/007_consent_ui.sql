@@ -23,6 +23,12 @@ ALTER TABLE kidbot.consent_binding ADD COLUMN superseding_receipt_id uuid,
   ADD FOREIGN KEY(child_id,purpose,superseding_receipt_id)
     REFERENCES kidbot.consent_binding(child_id,purpose,receipt_id) DEFERRABLE INITIALLY DEFERRED;
 
+-- Both operations close the old binding. Only an explicit withdrawal authorizes
+-- the purge, revocation and audit effects in record_purpose_withdrawal().
+CREATE OR REPLACE TRIGGER purpose_withdrawn AFTER UPDATE OF ended_at_ms ON kidbot.consent_binding
+  FOR EACH ROW WHEN (OLD.ended_at_ms IS NULL AND NEW.ended_at_ms IS NOT NULL AND NEW.superseding_receipt_id IS NULL)
+  EXECUTE FUNCTION kidbot.record_purpose_withdrawal();
+
 CREATE OR REPLACE FUNCTION kidbot.guard_binding() RETURNS trigger LANGUAGE plpgsql AS $$
 DECLARE generation bigint; previous_withdrawal bigint; issuance bigint;
 BEGIN
