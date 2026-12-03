@@ -31,7 +31,7 @@ Railway disclosed a security breach on October 21, 2026. The kidbot repository d
 
 | Credential Name | Service(s) | Provider | Grants Access To | Blast Radius if Leaked | New Value Location | Reversible / Zero-Downtime | Rotation Order | Status |
 |-----------------|-----------|----------|------------------|------------------------|-------------------|---------------------------|----------------|--------|
-| `OPENAI_API_KEY` | agent-service | OpenAI | GPT-4 completions, image generation | High: Unmetered API usage, billing fraud, potential data exfiltration via prompt injection | Railway env var (agent-service) | No: New key invalidates old immediately; requires service restart | 1 (highest risk, easy rotation) | not rotated |
+| `OPENAI_API_KEY` | agent-service | OpenAI | GPT-4 completions, image generation | High: Unmetered API usage, billing fraud, potential data exfiltration via prompt injection | Railway env var (agent-service) | Revoke the exposed key explicitly and verify the replacement | 1 (highest risk, easy rotation) | not rotated |
 | `KIDBOT_SUPABASE_SERVICE_ROLE_KEY` | agent-service | Supabase | Full database and Storage bucket access (bypasses RLS) | Critical: Can read/write/delete all data; access parent profiles if stored; delete generated images | Railway env var (agent-service); Supabase project settings | No: Old key invalidates on rotation; requires service restart | 2 (critical access, easy rotation) | not rotated |
 | `KIDBOT_SUPABASE_URL` | agent-service | Supabase | Public project URL (not secret, but paired with service role key) | Low: Public information; risk only when paired with service role key | Railway env var (agent-service) | Yes: URL rarely changes; rotation only needed if project recreated | 3 (paired with service role key) | not rotated |
 | `AGENT_SERVICE_TOKEN` | agent-service, mcp-server | Self-managed | MCP→agent authentication, parent profile pseudonymous log HMAC | High: Allows unauthenticated calls to agent-service; can forge parent profile references | Railway env vars (both services); GitHub Actions secret (`KIDBOT_AGENT_SERVICE_TOKEN`) | No: Shared secret must be updated atomically on both services; brief window of 401s during restart | 4 (after upstream providers) | not rotated |
@@ -70,8 +70,8 @@ The credential inventory records the October incident. After retirement, the hos
 ### Phase 1: Upstream Provider Credentials (Immediate)
 
 **Order 1: `OPENAI_API_KEY`** (agent-service)
-- **Action**: Generate new secret key in OpenAI dashboard; update Railway env var; restart agent-service
-- **Reversibility**: No - old key immediately invalid
+- **Action**: Revoke the exposed key in the authorized project and provision a replacement only for the intended consumer. Record any service interruption.
+- **Reversibility**: The revoked key cannot be reused.
 - **Downtime**: Brief restart window (~30s)
 - **Verification**: In the authorized OpenAI project, record revocation of the old key. Verify the replacement with a permitted non-generation authenticated operation using the intended credential and record the result and project identifier. If unavailable, leave usability unverified.
 - **Dependencies**: Update `OPENAI_API_KEY` in GitHub Actions secret (production environment) for `provider-evaluation.yml` workflow
@@ -86,11 +86,11 @@ The credential inventory records the October incident. After retirement, the hos
 ### Phase 2: Shared Internal Secrets (Coordinated)
 
 **Order 3: `AGENT_SERVICE_TOKEN`** (agent-service, mcp-server, GitHub Actions)
-- **Action**: Generate new high-entropy token (`openssl rand -base64 48`); update Railway env vars on both services atomically; update GitHub Actions secret `KIDBOT_AGENT_SERVICE_TOKEN`; restart both services
+- **Action**: Generate new high-entropy token (`openssl rand -base64 48`); update Railway env vars on both services atomically; restart both services. Update a CI secret only if an authorized workflow still needs it
 - **Reversibility**: No - shared secret must match on both services
 - **Downtime**: Brief 401 window during staggered restart (~1 minute); existing widget sessions may fail MCP calls
 - **Verification**: Use an independently authorized private credential check if this token still has an active consumer. Agent reachability and the public retirement probe supply no token authentication evidence.
-- **Dependencies**: Must update 3 locations: Railway agent-service, Railway mcp-server, GitHub Actions production environment
+- **Dependencies**: Coordinate the two Railway services. The retired GitHub smoke no longer consumes this token.
 
 **Order 4: `REDIS_URL`** (agent-service, mcp-server)
 - **Action Option A**: Create new Railway Redis instance; update connection string in both services; migrate data if needed; restart both services
