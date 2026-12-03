@@ -20,7 +20,7 @@ Specialist recommendations from the router are advisory. They do not spawn agent
 
 ## Verification and completion
 
-Run `pnpm run verify-change -- --base <git-ref>` (or with explicit paths) before finalization. Protected changes select `pnpm run verify:local` and require human review; automation must not bypass that review requirement.
+Run `pnpm run verify-change -- --base <git-ref>` (or with explicit paths) before finalization. Protected changes select `pnpm run verify:local`. Independent human review is the default release path. The solo-maintainer rule below applies while the repository has one human maintainer.
 
 Standard changes run the exact secret-free sequence: lint, typecheck, package and root tests through `pnpm test`, then MCP compatibility. CI relies on this selection and must not repeat those broad suites after `verify-change`.
 
@@ -30,7 +30,15 @@ Review-only local verification runs `pnpm run test:harness`. Existing explicit d
 
 Unmatched application extensions receive the internal `default-standard` classification. Do not add catch-all standard policy patterns that would upgrade files explicitly covered as review-only.
 
-The human-review flag and CODEOWNERS entries provide evidence and ownership routing only. GitHub branch protection must require code-owner review to enforce approval; no repository script may self-approve or treat its own output as approval.
+### Protected releases with a sole maintainer
+
+Before merging, verify from GitHub that the owner is the only human with write, maintain or admin access. If that cannot be established, use the default human-review path. While this condition holds, the owner authorizes a normal PR merge after all of the following:
+
+- The routed verification passes, all required GitHub checks pass on the current candidate, and GitHub permits the merge with all branch protections in force.
+- A human or automated technical reviewer independent of the implementation reviews the proposed diff for correctness, security and test coverage. Record the reviewer, base and head commits, findings and their resolution on the PR. The implementer's own assessment and CI alone cannot satisfy this gate.
+- Resolve substantive feedback and have the affected changes reviewed again. After a base-only synchronization, record the new head, verify that the reviewed patch is unchanged against the new base, assess interactions and rerun the required checks. If the patch changes, review the changed diff before merging.
+
+This is standing authorization for eligible merges without per-release owner sign-off. Use the ordinary merge operation. Follow any GitHub-required human or code-owner approvals and never submit an approval on the author's behalf or override a protection. The offline harness reports the default human-review requirement and the conditional alternative. It cannot establish eligibility or approve a release. Production data processing, vendor approvals, migrations and environment changes retain their own authorization gates.
 
 Report verification in separate categories: executed, skipped, blocked, and secret-dependent. Include exact commands and outcomes, never describe an unexecuted check as passing, and identify residual risk or the next unblock step.
 

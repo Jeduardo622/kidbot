@@ -189,6 +189,17 @@ test("CLI reports classification, commands, status, human review, and propagates
   assert.equal(stderr.value, "");
 });
 
+test("protected verification reports the solo-maintainer alternative without granting release authority", async () => {
+  const stdout = capture();
+  const status = await runCli({
+    argv: ["AGENTS.md"], repoRoot, stdout, stderr: capture(), runCommand: recordingRunner([1]).run,
+  });
+  assert.equal(status, 1);
+  assert.match(stdout.value, /human review: required by default/);
+  assert.match(stdout.value, /solo-maintainer alternative: independent technical review and passing required CI/);
+  assert.match(stdout.value, /verification evidence only/);
+});
+
 test("CLI accepts pnpm separator and rejects missing scope with nonzero status", async () => {
   assert.deepEqual(parseArguments(["--", "--base", "HEAD"]), { base: "HEAD", explicitPaths: [] });
   const root = await createRepo();
