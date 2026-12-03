@@ -26,11 +26,13 @@ export async function withControlTransaction<T>(
   }
 }
 
-const migrations = ['001_accounts.sql', '002_devices.sql', '003_work.sql'] as const;
+export const controlMigrations = [
+  '001_accounts.sql', '002_devices.sql', '003_work.sql', '004_identity.sql', '004_parent_entry.sql',
+] as const;
 
 /** Explicit operator operation. The application never migrates a store at startup. */
 export async function migrateControlDatabase(pool: Pool): Promise<void> {
-  const scripts = await Promise.all(migrations.map(async name => {
+  const scripts = await Promise.all(controlMigrations.map(async name => {
     const url = new URL(`./migrations/${name}`, import.meta.url);
     const sql = (await readFile(url, 'utf8')).replace(/\r\n/g, '\n');
     return { name, sql, sha256: createHash('sha256').update(sql).digest('hex') };

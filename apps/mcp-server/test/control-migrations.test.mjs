@@ -1,19 +1,19 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { withControlDatabase } from './support/control-database.mjs';
-import { withControlTransaction } from '../src/auth/controlStore.ts';
+import { controlMigrations, withControlTransaction } from '../src/auth/controlStore.ts';
 
 test('two migrators install one ordered history, repeat safely, and refuse unknown or edited history', async () => {
   await withControlDatabase(async ({ first, second, migrate }) => {
     await Promise.all([migrate(first), migrate(second)]);
     const versions = () => first.query('SELECT name FROM kidbot.schema_migration ORDER BY name');
     assert.deepEqual((await versions()).rows.map(row => row.name),
-      ['001_accounts.sql', '002_devices.sql', '003_work.sql']);
+      controlMigrations);
     await migrate(second);
-    assert.equal((await versions()).rowCount, 3);
+    assert.equal((await versions()).rowCount, controlMigrations.length);
     await first.query("UPDATE kidbot.schema_migration SET sha256 = repeat('0', 64) WHERE name = '001_accounts.sql'");
     await assert.rejects(migrate(second), /migration history/i);
-    assert.equal((await versions()).rowCount, 3);
+    assert.equal((await versions()).rowCount, controlMigrations.length);
   }, { migrateFirst: false });
 });
 

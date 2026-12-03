@@ -2,14 +2,14 @@
 
 ## Execution checkpoints
 
-Base is `c64734a4358b376116ae0cb1cc69acc9daa27f86`, the verified merge of PR #76. The local October design and its decision register govern the implementation. The selected journey covers children aged 4–6, 7–9 and 10–12. Realtime voice remains deferred.
+Base is `c64734a4358b376116ae0cb1cc69acc9daa27f86`, the verified merge of PR #76. The local October design and its decision register govern the implementation. The selected journey covers children aged 4Ã¢â‚¬â€œ6, 7Ã¢â‚¬â€œ9 and 10Ã¢â‚¬â€œ12. Realtime voice remains deferred.
 
 Each row is a release checkpoint. An entry marked pending still requires implementation or executed evidence. Protected changes require independent security, test and human review. Merging to main can deploy Railway services.
 
 | Checkpoint | Contained change and acceptance evidence | State |
 | --- | --- | --- |
-| 1. Durable control store | PostgreSQL migrations, transaction helper and package tests. Race independent connections. Verify ownership, receipt uniqueness, rollback, lease loss, restart and migration history integrity. No public route until these pass. | In progress |
-| 2. Identity and recovery | Parent-origin BFF, managed OIDC code flow, restricted recovery, verified contact and action-bound step-up. Exercise wrong issuer/audience/session, fresh factors, old and new contacts, cooldown and loss of all factors. | Pending |
+| 1. Durable control store | PostgreSQL migrations, transaction helper and package tests. Race independent connections. Verify ownership, receipt uniqueness, rollback, lease loss, restart and migration history integrity. No public route until these pass. | PostgreSQL and routed verification passed in #77 |
+| 2. Identity and recovery | Parent-origin BFF, managed OIDC code flow, restricted recovery, verified contact and action-bound step-up. Exercise wrong issuer/audience/session, fresh factors, old and new contacts, cooldown and loss of all factors. | Protected identity candidate, unmounted |
 | 3. Verified consent | Explicit purpose choices and notice delivery, signed attempt-bound server evidence, renewal and withdrawal. Exercise invalid/late/duplicate evidence, account deletion and store outage. | Pending |
 | 4. Profiles and devices | Owner-constrained profiles, exact-device two-screen confirmation, handoff, renewal, inactivity and revocation. Race confirmation and rotation at injected times. | Pending |
 | 5. First-party interfaces | Parent and play on distinct origins, minimal locked shell, accessible activation and independent resume, private settings and recovery. Exercise real cookies, BFCache, sibling switching and shared hardware. | Pending |
@@ -22,7 +22,7 @@ Each row is a release checkpoint. An entry marked pending still requires impleme
 | Priority and requirement | Evidence to require | Current evidence |
 | --- | --- | --- |
 | P0 Parent, sibling and device isolation | Composite FKs, immutable owners, HTTP child vs parent selectors, owned export reads | Pure policy tests from #76 only |
-| P0 Atomic mutations and restart | Two PostgreSQL clients, migration replay and corruption rejection, rollback, restart, lost leases | Pending store tests |
+| P0 Atomic mutations and restart | Two PostgreSQL clients, migration replay and corruption rejection, rollback, restart, lost leases | PostgreSQL constraints, two-client, lease and restart tests in #77 |
 | P0 Consent integrity and availability | Raw signed callback verification, duplicate/conflict/late/wrong scope or policy, re-consent after deletion, outage with zero dispatch | Pending |
 | P0 Activation and renewal | Exact expiry boundary, concurrent confirmation, wrong bootstrap, fixation, identical lost-response retry, divergent reuse | Pending |
 | P0 Recovery and shared hardware | Two evidence types, stable identity, cookie rotation, logout before issuance, old device invalid, back/visibility checks | Pending |
@@ -60,4 +60,17 @@ Review fixes included binding the shared-device handoff to the parent session, p
 
 ### Review of PR #77
 
-The lost-response regression now verifies a short-lived encrypted response envelope, exact request binding and expiry cleanup. The policy-version regression checks the published notice version separately from its immutable database identifier. Both tests failed at the original PR head. The corrected accounts, devices and work suites passed 20 PostgreSQL cases and the expanded encrypted-delivery assertion passed independently. Full Stack CI passed at the original head `2ffa1e5`. The fixes require verification at the new head.
+The lost-response regression now verifies a short-lived encrypted response envelope, exact request binding and expiry cleanup. The policy-version regression checks the published notice version separately from its immutable database identifier. Both tests failed at the original PR head. The corrected accounts, devices and work suites passed 20 PostgreSQL cases and the expanded encrypted-delivery assertion passed independently. Full Stack CI passed at the original head `2ffa1e5`. The protected suite passed on commit `5942959`. [Hosted Full Stack](https://github.com/Jeduardo622/kidbot/actions/runs/47035390658) passed at that head.
+
+
+### Identity and recovery checkpoint
+
+The identity candidate adds the managed OIDC authorization code flow, separate subject mapping, parent sessions and entry permits, encrypted direct notice and recovery delivery, independent continuity evidence, cooling and revocation. The issuer callback uses signed ID tokens, exact issuer, audience, nonce, PKCE, state and an explicitly approved strong authentication class. Returning with a verified email alone cannot claim another account. The router, test issuer and UI components remain unmounted on deployed services at this checkpoint.
+
+| Focused command and outcome | Acceptance |
+| --- | --- |
+| `node apps/mcp-server/test/support/run-control-tests.mjs control-parent-identity.test.mjs`, 8 passed | Signed synthetic issuer and factor service, authentication and action binding, expiry after a lock wait, restricted and interrupted recovery, stable ownership, suppressed mail after deletion |
+| `node apps/mcp-server/test/support/run-control-tests.mjs control-http.test.mjs control-entry.test.mjs`, 2 passed | Host, origin, content type and direct browser navigation denial, one-time entry, cross-parent tokens and replay |
+| `node ../../node_modules/vitest/vitest.mjs run --environment jsdom src/standalone/Identity.test.tsx` in the widget package, 4 passed | Sign-in, verified contact, factor and recovery presentation and interrupted state |
+
+The OIDC client is pinned to 6.9.1. The isolated lockfile adds the client and its OAuth and JOSE dependencies. A production provider, verified recovery continuity method, private operator contact and production mail channel remain unapproved. The implementation includes no local password database.
