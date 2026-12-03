@@ -4,7 +4,7 @@
 
 Base is `c64734a4358b376116ae0cb1cc69acc9daa27f86`, the verified merge of PR #76. The local October design and its decision register govern the implementation. The selected journey covers children aged 4-6, 7-9 and 10-12. Realtime voice remains deferred.
 
-Each row is a release checkpoint. An entry marked pending still requires implementation or executed evidence. Protected changes require independent security, test and human review. Merging to main can deploy Railway services.
+Each row is a release checkpoint. An entry marked pending still requires implementation or executed evidence. Protected changes require routed verification and the review specified in AGENTS.md. The owner adopted a solo-maintainer release path in PR #81. Merging to main can deploy Railway services.
 
 | Checkpoint | Contained change and acceptance evidence | State |
 | --- | --- | --- |
@@ -15,7 +15,7 @@ Each row is a release checkpoint. An entry marked pending still requires impleme
 | 5. First-party interfaces | Parent and play on distinct origins, minimal locked shell, accessible activation and independent resume, private settings and recovery. Exercise real cookies, BFCache, sibling switching and shared hardware. | Two independent Edge journeys and a visible-tab timeout test passed on real local services |
 | 6. Play authorization | Gate MCP, direct agent requests, admission, every dispatch/retry, history, commit and asset/result delivery. Count provider dispatches and storage writes across each denial. | Four activities, exact approvals, denial and late delivery exercised with a synthetic agent |
 | 7. Data lifecycle | Idempotent revocation, fixed retention, scoped deletion, unknown processor outcomes, restore fences, legacy cutover. Exercise crash/retry, late writes and restore before serving. | Real PostgreSQL dump/restore, scoped purge, worker lease and deadline tests exercised |
-| 8. Release | Full synthetic journey in all bands, multiple devices and siblings. Exact-head CI/reviews, gated deployment/readback, operative rollback preserving tombstones and epochs. | Hosted processing disabled. Human review, deployment and vendor/counsel decisions outstanding |
+| 8. Release | Full synthetic journey in all bands, multiple devices and siblings. Exact-head CI/reviews, gated deployment/readback, operative rollback preserving tombstones and epochs. | Candidate denies hosted processing. Deployment evidence is recorded per merged commit. Vendor and counsel decisions remain outstanding |
 
 ## Acceptance-to-test matrix
 
@@ -113,3 +113,9 @@ Consent renewal review on PR #79 reproduced a false withdrawal when replacing ob
 Full Stack passed on the reviewed consent correction at `1c71550` ([run](https://github.com/Jeduardo622/kidbot/actions/runs/47041037643)). The combined candidate passed the protected local suite at `1088f4e`, including all 60 database/service cases and all three pinned Chrome 159 journeys. An independent browser diagnostic on Chromium 158 and Microsoft Edge 158 observed a fresh sign-in page and no privileged navigation after Back. Both browsers explicitly reported that the document and a JavaScript network response prohibited caching. Neither restored a persisted snapshot during this test.
 
 The first Linux run of #80 found a Redis-dependent legacy history fixture was starting the ordinary listener after cutover. An isolated Redis 7 container reproduced the HTTP 403. Using the synthetic prototype launcher for that one fixture restored its original assertions, including token stripping and metadata-only history (one pass, zero skips). The ordinary listener's separate retirement test continues to require HTTP 403 and zero downstream calls. The updated protected verification includes this container; the earlier local run omitted optional Redis tests.
+
+### Protected release sequence
+
+The sole maintainer authorized a normal merge after required CI and independent technical review. PR #81 documented the rule at main commit `b8cf1ae`. Both Railway services reported that commit. The legacy tool listener was still reachable before the retirement change. A content-free tool-list query returned HTTP 200 and advertised legacy tools. No generation request was submitted.
+
+The retirement change moves denial and the empty-request deployment smoke ahead of the four family PRs. Its rollback procedure keeps ingress closed until an image has demonstrated the same denial. The family integration retains the scriptless widget, denied public routes, inert storage and private test fixtures from that release. The fuller disclosure applies to the synthetic first-party installation. Live release records are the main-branch CI and Deploy Verify runs on each PR’s merge commit. Production consent, provider and infrastructure decisions remain separate gates.

@@ -436,6 +436,15 @@ test('ordinary secured MCP listener closes legacy generation before any downstre
       const response=await fetch(base+'/mcp',{method:'POST',headers:{...headers,'content-type':'application/json'},body:'{'});
       assert.equal(response.status,403);
     }
+    const list = await callMcp(base, { jsonrpc: '2.0', id: 1, method: 'tools/list' });
+    assert.equal(list.status, 403);
+    const widget = await fetch(base + '/widget/');
+    assert.equal(widget.status, 200);
+    assert.equal(widget.headers.get('cache-control'), 'no-store');
+    const html = await widget.text();
+    assert.match(html, /data-kidbot-mode="activation-required"/);
+    assert.doesNotMatch(html, /<script\b/i);
+    assert.equal((await fetch(base + '/widget/assets/legacy.js')).status, 410);
     assert.equal(dispatches,0);
   } finally {
     stopProcess(mcp); agent.closeAllConnections(); await new Promise(resolve=>agent.close(resolve));
