@@ -72,7 +72,7 @@ pnpm run verify-change -- apps/web-widget/src tests
 pnpm run verify-change -- --base main
 ```
 
-Classification precedence is `protected` > `standard` > `review-only`. Protected scopes select `pnpm run verify:local` and require human review. Invalid, external, empty, unreadable-policy, and unresolved-Git scopes fail closed. Exit code `0` means routing or selected verification completed successfully; a nonzero exit means the scope was rejected, could not be resolved, or verification failed. The harness is secret-free and never dispatches manual production workflows.
+Classification precedence is `protected` > `standard` > `review-only`. Protected scopes select `pnpm run verify:local`. Independent human review is the default. A sole maintainer can use the documented independent technical review and CI path. Invalid, external, empty, unreadable-policy, and unresolved-Git scopes fail closed. Exit code `0` means routing or selected verification completed successfully; a nonzero exit means the scope was rejected, could not be resolved, or verification failed. The harness is secret-free and never dispatches manual production workflows.
 
 Standard verification runs lint, typecheck, package and root tests, and MCP compatibility. CI invokes `verify-change` once for this broad verification, then retains only build, Redis-specific, and other CI-specific checks instead of repeating the same suites.
 
@@ -94,7 +94,7 @@ GitHub Actions uses its native `GITHUB_ACTIONS=true` and absolute `GITHUB_STEP_S
 
 The CLI does not write by default. `--output <path>` explicitly selects a direct child file in either the canonical repository root or the operating-system temporary directory; nested destinations, lexical escapes, symlinks, hard links, and junctions are rejected. The selected root's `dev`/`ino` identity is rechecked before temporary-file open, after temporary open and write, immediately before rename, and after rename, with temporary/destination identity and link-count checks around installation. An already-authorized malicious local actor racing after the final check is outside the no-secret report threat model. Add `--json` to write the stable JSON report instead of text.
 
-`CODEOWNERS` marks governance, CI, service boundaries, and deployment/data surfaces for `@Jeduardo622`. The verifier's `human review: required` flag is evidence only: enforcement requires GitHub branch protection configured to require code-owner review. Repository scripts cannot grant or self-approve that review.
+`CODEOWNERS` marks governance, CI, service boundaries, and deployment/data surfaces for `@Jeduardo622`. The offline `requiresHumanReview` field reports the default for callers. Protected reports also give a `soloMaintainerAlternative`. When the owner is the only maintainer, passing required CI and a recorded independent technical review permit an ordinary merge without an additional owner sign-off. All GitHub-required approvals and production authorization gates still apply. See the [release rules](AGENTS.md#protected-releases-with-a-sole-maintainer).
 
 - Authoritative local verification: `pnpm run verify:local` (lint, typecheck, package and root tests, CI-safe provider preflight, and secured-posture smoke; no production secrets required)
 - Authoritative recursive test run (packages with a `test` script): `pnpm -r --if-present run test`
