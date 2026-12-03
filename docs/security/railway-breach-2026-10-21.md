@@ -35,7 +35,7 @@ Railway disclosed a security breach on October 21, 2026. The kidbot repository d
 | `KIDBOT_SUPABASE_SERVICE_ROLE_KEY` | agent-service | Supabase | Full database and Storage bucket access (bypasses RLS) | Critical: Can read/write/delete all data; access parent profiles if stored; delete generated images | Railway env var (agent-service); Supabase project settings | No: Old key invalidates on rotation; requires service restart | 2 (critical access, easy rotation) | not rotated |
 | `KIDBOT_SUPABASE_URL` | agent-service | Supabase | Public project URL (not secret, but paired with service role key) | Low: Public information; risk only when paired with service role key | Railway env var (agent-service) | Yes: URL rarely changes; rotation only needed if project recreated | 3 (paired with service role key) | not rotated |
 | `AGENT_SERVICE_TOKEN` | agent-service, mcp-server | Self-managed | MCP→agent authentication, parent profile pseudonymous log HMAC | High: Allows unauthenticated calls to agent-service; can forge parent profile references | Railway env vars (both services); GitHub Actions secret (`KIDBOT_AGENT_SERVICE_TOKEN`) | No: Shared secret must be updated atomically on both services; brief window of 401s during restart | 4 (after upstream providers) | not rotated |
-| `REDIS_URL` | agent-service, mcp-server | Railway Redis | Rate-limit store, request control store, parent profile store | High: Can read parent profiles, manipulate rate limits, access consented history | Railway-managed service connection string | No: New Redis instance or password invalidates old URL; requires both services restart | 5 (coordinated rotation, both services) | not rotated |
+| `REDIS_URL` | agent-service, mcp-server | Railway Redis | Rate-limit store, request control store, parent profile store | High: Can read parent profiles, manipulate rate limits, access consented history | Railway-managed service connection string | Revoke old credentials or isolate and decommission the old instance after the authorized cutover | 5 (coordinated rotation, both services) | not rotated |
 | `PARENT_AUTH_SECRET` | mcp-server | Self-managed | Parent profile creation/access HMAC (only when `PARENT_PROFILE_STORE=redis`) | High: Can forge parent profile tokens; access consented history | Railway env var (mcp-server) | No: Existing parent tokens become invalid; requires re-auth; service restart | 6 (after Redis, if enabled) | not rotated |
 | `KIDBOT_REMOTE_MCP_URL` | N/A (GitHub Actions only) | Self-managed | Public MCP service endpoint for smoke tests | Low: Public URL; only used in CI read-only smoke tests | GitHub Actions secret (production environment) | Yes: URL change only; no authentication token | 7 (low risk, CI only) | not rotated |
 | `PORT` | agent-service | Railway platform | Railway-assigned service port | None: Platform-managed, not a secret | Railway auto-injected | N/A: Platform-managed | N/A | N/A |
@@ -70,11 +70,11 @@ The credential inventory records the October incident. After retirement, the hos
 ### Phase 1: Upstream Provider Credentials (Immediate)
 
 **Order 1: `OPENAI_API_KEY`** (agent-service)
-- **Action**: Revoke the exposed key in the authorized project and provision a replacement only for the intended consumer. Record any service interruption.
+- **Action**: Revoke the exposed key in the authorized project. If the Railway agent still needs a replacement, install its dedicated key in the authorized Railway environment and restart the service. Record any interruption.
 - **Reversibility**: The revoked key cannot be reused.
 - **Downtime**: Brief restart window (~30s)
 - **Verification**: In the authorized OpenAI project, record revocation of the old key. Verify the replacement with a permitted non-generation authenticated operation using the intended credential and record the result and project identifier. If unavailable, leave usability unverified.
-- **Dependencies**: Update `OPENAI_API_KEY` in GitHub Actions secret (production environment) for `provider-evaluation.yml` workflow
+- **Dependencies**: Rotate any separately exposed CI evaluation key under its own project and credential identity. Keep the Railway key out of CI.
 
 **Order 2: `KIDBOT_SUPABASE_SERVICE_ROLE_KEY` + `KIDBOT_SUPABASE_URL`** (agent-service)
 - **Action**: Rotate service role key in Supabase project settings; update Railway env var; restart agent-service
@@ -98,6 +98,7 @@ The credential inventory records the October incident. After retirement, the hos
 - **Reversibility**: No - old URL/password invalid
 - **Downtime**: Brief restart window; rate limits reset; parent profiles temporarily unavailable during restart
 - **Verification**: Check Redis dependency readiness and the operator's scoped rotation records. The retired parent-store smoke checks public denial.
+- **Revocation evidence**: Record removal of the old credential or separate isolation and decommissioning of the old instance. Creating a replacement instance leaves the old credential usable until access is removed.
 - **Note**: Parent profiles and rate-limit state may need cold-start or migration
 
 **Order 5: `PARENT_AUTH_SECRET`** (mcp-server, only if `PARENT_PROFILE_STORE=redis`)
