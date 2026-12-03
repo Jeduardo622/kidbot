@@ -1,6 +1,6 @@
 # Child-facing product direction
 
-Decision recorded 2026-09-13, following the owner's approval of local work and parent-identity design. This records product direction and design options, not an approved authentication implementation or a legal compliance assessment.
+The selected experience is a recoverable parent account, verified purpose-specific consent, a minimal child profile and physical device activation. Standalone play uses its own origin. The following September decision record documents the alternatives considered at that time. [Current acceptance matrix](superpowers/plans/2026-12-02-parent-identity-activation.md).
 
 ## Decided
 

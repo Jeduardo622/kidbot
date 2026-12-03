@@ -1,8 +1,12 @@
 # Kidbot Monorepo
 
-See [the v1 acceptance contract](docs/v1-acceptance.md) for the current product scope, release gates and implementation evidence.
+Kidbot is a first-party creative playground for ages 4-6, 7-9 and 10-12. A parent signs in, verifies parental consent, creates a player and pairs a device. An activated child can then use the four activities independently, subject to activity-specific supervision.
 
-Kidbot is a creative playground designed for children aged 4–12. Hosted play is retired in this release. The public widget displays a setup-unavailable message, and the hosted services deny generation and legacy asset delivery. Parent signup and device activation are unavailable on this host. Realtime voice remains deferred. See the [child product direction](docs/child-product-direction.md) and [release runbook](docs/deployment-runbook.md).
+Run the synthetic family experience with `pnpm install --frozen-lockfile` and `pnpm run dev:family` on a host with PostgreSQL server binaries. Open the two loopback addresses printed in the terminal. On the parent page choose an invented identity, request consent, then type `verify` in the terminal and refresh the page. Create a player, enter the device code, compare the phrase and confirm on the play device. Type `quit` to discard this installation. For automated verification use `pnpm --filter @kidbot/mcp-server test` with Edge or Chromium installed.
+
+Hosted child processing is disabled. The deployment serves a scriptless notice and refuses legacy MCP, agent and image requests. Production onboarding requires approved identity, parental-verification, private contact, infrastructure, retention and processor evidence. Privacy and legal review is required before public launch. See the [family acceptance matrix](docs/superpowers/plans/2026-12-02-parent-identity-activation.md) and [release runbook](docs/deployment-runbook.md).
+
+The development commands below also describe the earlier widget prototype. Its PIN and Redis profiles cannot be migrated into family identities.
 
 ## Prerequisites
 

@@ -1,0 +1,63 @@
+.first-party-play {
+  box-sizing: border-box;
+  width: 100%;
+  color: #193c32;
+  font-family: 'Nunito', ui-rounded, system-ui, sans-serif;
+}
+.first-party-play h1 {
+  max-width: 22ch;
+  margin: 0.3em 0;
+  font-size: clamp(2rem, 6vw, 3.4rem);
+  line-height: 1.08;
+}
+.first-party-play > p {
+  max-width: 55ch;
+  line-height: 1.5;
+}
+.first-party-play > a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  overflow-wrap: anywhere;
+}
+.first-party-play > canvas {
+  display: block;
+  max-width: 100%;
+  margin: 1rem 0;
+}
+.first-party-play > button,
+.first-party-play > section[aria-label] button,
+.first-party-play [role='tab'] {
+  min-height: 44px;
+  margin: 0.25rem 0.5rem 0.25rem 0;
+  padding: 0.55rem 1rem;
+  border: 1px solid #446e59;
+  border-radius: 0.75rem;
+  background: #fffef8;
+  color: #194334;
+  font-weight: 650;
+}
+.first-party-play [role='tab'][aria-selected='true'] {
+  color: #fff;
+  background: #205544;
+}
+.first-party-play [role='tablist'] {
+  display: flex;
+  flex-wrap: wrap;
+  margin: 1.25rem 0 0.75rem;
+}
+.first-party-play .setup-code {
+  font-family: ui-monospace, monospace;
+  font-size: clamp(1.4rem, 6vw, 2.7rem);
+  letter-spacing: 0.08em;
+}
+.first-party-play [role='tabpanel'] {
+  min-width: 0;
+  color: var(--kb-ink);
+}
+.first-party-play [role='tabpanel'][hidden] {
+  display: none;
+}
+.first-party-play [aria-label='Sign out confirmation'] {
+  margin: 1rem 0;
+}

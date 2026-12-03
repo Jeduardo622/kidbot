@@ -62,11 +62,13 @@ const buildBarrier = async (svg: string): Promise<Uint8ClampedArray | undefined>
 };
 
 interface ColoringBookProps {
+  staticOnly?: boolean;
   sessionContext?: SessionContext;
   onSaveToScrapbook?: (draft: ScrapbookDraft) => void;
 }
 
 export const ColoringBook = ({
+  staticOnly = false,
   sessionContext = defaultSessionContext,
   onSaveToScrapbook,
 }: ColoringBookProps) => {
@@ -346,7 +348,7 @@ export const ColoringBook = ({
     <section className="panel coloring-book" aria-busy={tool.loading}>
       <h2>Coloring Corner</h2>
       <LiveRegion message={announcement.message} isAlert={announcement.isAlert} />
-      <div className="control-row">
+      {!staticOnly && <div className="control-row">
         <label htmlFor="scene">Scene</label>
         <input id="scene" value={scene} onChange={(event) => setScene(event.target.value)} />
         <label htmlFor="style">Style</label>
@@ -365,7 +367,7 @@ export const ColoringBook = ({
         <button type="button" onClick={() => void fetchOutline()} disabled={tool.loading}>
           {tool.loading ? 'Drawing...' : 'Get Outline'}
         </button>
-      </div>
+      </div>}
       <div className="starter-row" role="group" aria-label="Starter pages">
         <span className="starter-label">Start right away:</span>
         {starters.map((starter) => (

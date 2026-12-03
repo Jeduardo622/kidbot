@@ -14,6 +14,8 @@ COPY apps/mcp-server/tsconfig.json apps/mcp-server/tsconfig.json
 COPY apps/mcp-server/src apps/mcp-server/src
 COPY apps/mcp-server/public apps/mcp-server/public
 COPY apps/web-widget/index.html apps/web-widget/index.html
+COPY apps/web-widget/standalone.html apps/web-widget/standalone.html
+COPY apps/web-widget/vite.standalone.config.ts apps/web-widget/vite.standalone.config.ts
 COPY apps/web-widget/tsconfig.json apps/web-widget/tsconfig.json
 COPY apps/web-widget/vite.config.ts apps/web-widget/vite.config.ts
 COPY apps/web-widget/public apps/web-widget/public

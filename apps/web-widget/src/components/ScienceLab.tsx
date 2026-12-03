@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useContext, useState } from 'react';
 import { EmptyState } from './EmptyState.js';
 import { LiveRegion } from './LiveRegion.js';
 import { ageBandPresentation } from '../utils/ageBand.js';
@@ -6,7 +6,7 @@ import { buildAnnouncementState } from '../utils/announcementState.js';
 import type { ScrapbookDraft } from '../utils/scrapbook.js';
 import { defaultSessionContext, type SessionContext } from '../utils/sessionContext.js';
 import { isScienceResult, type ScienceResult } from '../utils/toolResult.js';
-import { useToolCall } from '../utils/useToolCall.js';
+import { ActivityTransport, useToolCall } from '../utils/useToolCall.js';
 
 const TOPIC_MIN = 3;
 const TOPIC_MAX = 120;
@@ -20,6 +20,8 @@ export const ScienceLab = ({
   sessionContext = defaultSessionContext,
   onSaveToScrapbook,
 }: ScienceLabProps) => {
+  const standalone = useContext(ActivityTransport) !== null;
+  const [supervised,setSupervised] = useState(false);
   const presentation = ageBandPresentation(sessionContext.ageBand);
   const topics = presentation.scienceTopics;
   const [topic, setTopic] = useState(topics[0] ?? 'Buoyancy');
@@ -45,6 +47,7 @@ export const ScienceLab = ({
   });
 
   const resetProgress = () => {
+    setSupervised(false);
     setShowExplanation(false);
     setSelectedChoice(undefined);
     setCurrentStep(0);
@@ -148,6 +151,11 @@ export const ScienceLab = ({
               <strong>Grown-up check:</strong> {plan.supervision}
             </p>
           )}
+          {standalone && !supervised ? (
+            <button type="button" onClick={() => setSupervised(true)}>
+              A grown-up is here to do this experiment with me
+            </button>
+          ) : <>
           <p className="objective">Objective: {plan.objective}</p>
           {plan.materials && (
             <div>
@@ -269,6 +277,7 @@ export const ScienceLab = ({
               )}
             </div>
           )}
+          </>}
         </article>
       )}
     </section>

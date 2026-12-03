@@ -641,18 +641,15 @@ test('privacy route publishes the source-backed data and retention contract', as
     assert.match(response.headers.get('content-type') ?? '', /text\/html/i);
     for (const disclosure of [
       /hosted child processing is disabled/i,
-      /family signup, consent submission, device activation, export and deletion requests are unavailable/i,
-      /Redis profiles and activity history/i,
-      /public Supabase image URLs/i,
-      /processor backups/i,
-      /retention and deletion status of these copies is unverified/i,
+      /separate signed consent receipt/i,
+      /private.*24 hours/i,
+      /30 days per event/i,
+      /processor.*backup/i,
       /private operator contact/i,
       /public issue/i,
     ]) {
       assert.match(html, disclosure);
     }
-
-    assert.doesNotMatch(html, /use family settings|family experience runs|30 days per event/i);
 
     const diag = await (await fetch(`${mcpBaseUrl}/diag`)).text();
     assert.match(diag, /href="\/privacy"/i);

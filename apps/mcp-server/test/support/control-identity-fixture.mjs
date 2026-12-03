@@ -35,6 +35,7 @@ export async function startSyntheticIdentity({ parentOrigin, now = Date.now }) {
     inbox = [],
     deliveries = new Set(),
     operations = new Map();
+  const subjects = new Map(['A', 'B'].map((actor) => [actor, 'synthetic-parent-' + actor]));
   let nextClaims = {},
     badSignature = false,
     issuer;
@@ -61,14 +62,20 @@ export async function startSyntheticIdentity({ parentOrigin, now = Date.now }) {
     )
       return res.sendStatus(400);
     const transaction = randomUUID();
-    authRequests.set(transaction, { ...a, expires: now() + 300000 });
+    authRequests.set(transaction, {
+      state: a.state,
+      nonce: a.nonce,
+      code_challenge: a.code_challenge,
+      expires: now() + 300000,
+    });
     res.type('html').send(`<!doctype html><html lang="en"><title>Synthetic parent verification</title>
-      <main><h1>Verify a synthetic parent</h1>${['A', 'B'].map((actor) => postForm('/verify', { transaction, actor }, 'Verify parent ' + actor)).join('')}</main></html>`);
+      <main><h1>Verify a synthetic parent</h1>${[...subjects.keys()].map((actor) => postForm('/verify', { transaction, actor }, 'Verify parent ' + actor)).join('')}</main></html>`);
   });
   app.post('/verify', (req, res) => {
     const { transaction, actor } = req.body,
       a = authRequests.get(transaction);
     if (!['A', 'B'].includes(actor) || !a || a.expires <= now()) return res.sendStatus(400);
+    if (!subjects.has(actor)) return res.sendStatus(403);
     authRequests.delete(transaction);
     const code = secret();
     grants.set(code, { ...a, actor });
@@ -79,6 +86,7 @@ export async function startSyntheticIdentity({ parentOrigin, now = Date.now }) {
     const a = grants.get(req.body.code);
     if (
       !a ||
+      !subjects.has(a.actor) ||
       req.body.client_id !== clientId ||
       req.body.client_secret !== clientSecret ||
       req.body.grant_type !== 'authorization_code' ||
@@ -108,6 +116,8 @@ export async function startSyntheticIdentity({ parentOrigin, now = Date.now }) {
     nextClaims = {};
     badSignature = false;
     const id_token = await new SignJWT(claims).setProtectedHeader({ alg: 'RS256', kid: jwk.kid }).sign(key);
+    if (!subjects.has(a.actor) || ![...subjects.values()].includes(claims.sub))
+      return res.status(400).json({ error: 'invalid_grant' });
     res.json({ access_token: secret(), token_type: 'Bearer', expires_in: 120, id_token });
   });
   app.get('/factors', (_req, res) => {
@@ -151,6 +161,34 @@ export async function startSyntheticIdentity({ parentOrigin, now = Date.now }) {
     oidc: managed,
     inbox,
     issuer,
+    eraseIdentity(mapping) {
+      if (
+        mapping.issuer !== issuer ||
+        !['synthetic-parent-A', 'synthetic-parent-B'].includes(mapping.subject)
+      )
+        throw new Error('Identity outside the owned provider scope');
+      const actor = mapping.subject.slice(-1);
+      const existed = subjects.delete(actor);
+      let codes = 0,
+        factors = 0;
+      for (const [code, grant] of grants)
+        if (grant.actor === actor) {
+          grants.delete(code);
+          codes++;
+        }
+      for (const [key, op] of operations)
+        if (op.issuer === issuer && op.subject === mapping.subject) {
+          operations.delete(key);
+          factors++;
+        }
+      if (
+        subjects.has(actor) ||
+        [...grants.values()].some((g) => g.actor === actor) ||
+        [...operations.values()].some((op) => op.issuer === issuer && op.subject === mapping.subject)
+      )
+        throw new Error('Owned identity inventory remains');
+      return { outcome: existed || codes || factors ? 'confirmed' : 'absent', codes, factors };
+    },
     mail: {
       async deliver(id, message) {
         if (!deliveries.has(id)) {
@@ -162,6 +200,8 @@ export async function startSyntheticIdentity({ parentOrigin, now = Date.now }) {
     factors: {
       managementUrl: issuer + '/factors',
       async begin(r) {
+        if (r.issuer !== issuer || ![...subjects.values()].includes(r.subject))
+          throw new Error('Unknown owned identity');
         operations.set(r.transactionId, { ...r, verifiedAtMs: null, remainingStrongFactors: 1 });
       },
       async confirmed(r) {

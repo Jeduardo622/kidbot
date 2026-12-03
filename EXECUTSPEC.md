@@ -1,6 +1,6 @@
 # Kidbot Executive Specification
 
-Release acceptance is governed by [the v1 acceptance contract](docs/v1-acceptance.md). This document describes the intended product; listed technologies and future features are not claims of deployed implementation.
+The current distribution is a first-party parent area and an independent play origin for ages 4–12. Realtime and remote microphone processing remain deferred. The current [acceptance matrix](docs/superpowers/plans/2026-12-02-parent-identity-activation.md) supersedes the original host and voice proposals below. Privacy and legal review is required before public launch.
 
 ## Vision
 **Kidbot** is a creative, safe, and voice-driven AI playground for children ages **4–12**.  

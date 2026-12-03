@@ -224,13 +224,29 @@ export const safeProviderErrorSummary = (error: unknown): SafeProviderErrorSumma
   };
 };
 
-export const createOpenAIProvider = (apiKey: string | undefined): ModelProvider | undefined => {
+export type ProviderStage = 'moderate-text' | 'generate-text' | 'moderate-image' | 'generate-image';
+export interface ProviderStageGuard {
+  project: string;
+  signal: AbortSignal;
+  check(stage: ProviderStage, model: string, signal: AbortSignal): Promise<void>;
+}
+class PinnedOpenAI extends OpenAI {
+  protected override async prepareRequest(request: {redirect?: 'follow'|'error'|'manual'}): Promise<void> {
+    request.redirect='error';
+  }
+}
+export const createOpenAIProvider = (apiKey: string | undefined, guard?: ProviderStageGuard): ModelProvider | undefined => {
   if (!apiKey?.trim()) {
     return undefined;
   }
 
   const { timeoutMs, retries } = parseProviderRetryOptions();
-  const client = new OpenAI({ apiKey });
+  // Explicit retries below are the only retry owner. Every attempt on an
+  // activated job must pass its live policy check before any external call.
+  if(guard && process.env.DEBUG==='true') throw new Error('Provider debug logging cannot be enabled for child work');
+  const client=guard ? new PinnedOpenAI({apiKey,maxRetries:0,project:guard.project,organization:null,
+    baseURL:'https://api.openai.com/v1'}) : new OpenAI({apiKey,maxRetries:0});
+  const cancellation=(outer?:AbortSignal)=>guard && outer?AbortSignal.any([guard.signal,outer]):guard?.signal??outer;
   const generationModel = process.env.KIDBOT_OPENAI_MODEL ?? 'gpt-4o-mini';
   const imageModel = process.env.KIDBOT_OPENAI_IMAGE_MODEL ?? 'gpt-image-2';
   const moderationModel = process.env.KIDBOT_OPENAI_MODERATION_MODEL ?? 'omni-moderation-latest';
@@ -242,12 +258,16 @@ export const createOpenAIProvider = (apiKey: string | undefined): ModelProvider 
     let response;
     try {
       response = await withProviderRetry(
-        (signal) => client.moderations.create(
+        async (signal) => {
+          await guard?.check(typeof input === 'string' ? 'moderate-text' : 'moderate-image',moderationModel,signal);
+          signal.throwIfAborted();
+          return client.moderations.create(
           { model: moderationModel, input },
           { signal },
-        ),
+          );
+        },
         { timeoutMs, retries },
-        outerSignal,
+        cancellation(outerSignal),
       );
     } catch {
       throw new ModerationFailureError();
@@ -273,35 +293,42 @@ export const createOpenAIProvider = (apiKey: string | undefined): ModelProvider 
   return {
     async generateText(request, outerSignal) {
       const response = await withProviderRetry(
-        (signal) =>
-          client.chat.completions.create({
+        async (signal) => {
+          await guard?.check('generate-text',generationModel,signal);
+          signal.throwIfAborted();
+          return client.chat.completions.create({
             model: generationModel,
+            ...(guard ? {store:false} : {}),
             temperature: request.temperature ?? 0.4,
             max_tokens: request.maxTokens ?? 700,
             messages: [
               { role: 'system', content: request.system },
               { role: 'user', content: request.user },
             ],
-          }, { signal }),
+          }, { signal });
+        },
         { timeoutMs, retries },
-        outerSignal,
+        cancellation(outerSignal),
       );
 
       return response.choices[0]?.message?.content?.trim() ?? '';
     },
     async generateImage(request, outerSignal) {
       const response = await withProviderRetry(
-        (signal) =>
-          client.images.generate({
+        async (signal) => {
+          await guard?.check('generate-image',imageModel,signal);
+          signal.throwIfAborted();
+          return client.images.generate({
             model: imageModel,
             prompt: request.prompt,
             n: 1,
             size: request.size ?? '1024x1024',
             quality: 'low',
             output_format: 'png',
-          }, { signal }),
+          }, { signal });
+        },
         { timeoutMs, retries },
-        outerSignal,
+        cancellation(outerSignal),
       );
 
       const base64 = response.data?.[0]?.b64_json?.trim();

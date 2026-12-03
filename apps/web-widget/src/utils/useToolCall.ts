@@ -1,8 +1,10 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { degradedMessage, errorMessage, unavailableMessageFromError } from './degradation.js';
 import { readStructuredContent, type CommonToolResult, type ToolResultRecord } from './toolResult.js';
 
 type ResultValidator<T extends ToolResultRecord> = (value: ToolResultRecord) => value is T;
+export type PlayToolTransport = (toolName:string,input:Record<string,unknown>) => Promise<unknown>;
+export const ActivityTransport = createContext<PlayToolTransport | null>(null);
 
 export interface ToolCallState {
   /** A request is in flight. */
@@ -45,6 +47,7 @@ export const useToolCall = <T extends CommonToolResult>(
   options: { blockedFallback?: string } = {},
 ): UseToolCall<T> => {
   const [loading, setLoading] = useState(false);
+  const transport = useContext(ActivityTransport);
   const [error, setError] = useState<string | undefined>();
   const [unavailable, setUnavailable] = useState<string | undefined>();
   const versionRef = useRef(0);
@@ -78,7 +81,7 @@ export const useToolCall = <T extends CommonToolResult>(
       const isCurrent = () => mountedRef.current && version === versionRef.current;
       try {
         const result = readStructuredContent(
-          await window.openai?.callTool?.(toolName, input),
+          transport ? await transport(toolName,input) : await window.openai?.callTool?.(toolName, input),
           validate,
         );
         if (!isCurrent()) return { kind: 'stale' };
@@ -105,7 +108,7 @@ export const useToolCall = <T extends CommonToolResult>(
         if (isCurrent()) setLoading(false);
       }
     },
-    [blockedFallback, toolName, validate],
+    [blockedFallback, toolName, transport, validate],
   );
 
   return { cancel, error, loading, reset, run, unavailable };

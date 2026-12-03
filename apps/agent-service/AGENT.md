@@ -1,6 +1,6 @@
 Kidbot Agent Service (OpenAI client SDK)
 
-Stable, kid-safe orchestration layer for Voice Chat + Persona, Story Panels, Coloring Outlines, and Science Sims.
+The deployed service denies legacy generation and public asset delivery. The family runtime uses a private job capability and fresh control-store checks for each provider stage, retry, asset, commit and delivery. A service token alone cannot admit work. Exercise this through the hermetic family integration and browser tests in the MCP package. Real processor approval and installation are external release gates.
 
 TL;DR
 

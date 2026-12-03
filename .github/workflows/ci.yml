@@ -54,6 +54,12 @@ jobs:
           BEFORE_SHA: ${{ github.event.before }}
         run: node scripts/resolve-harness-base.mjs >> "$GITHUB_ENV"
 
+      - name: Install the pinned family verification browser
+        run: |
+          export PLAYWRIGHT_BROWSERS_PATH="$RUNNER_TEMP/kidbot-browsers"
+          pnpm --filter @kidbot/mcp-server exec playwright-core install chromium --no-shell
+          echo "PLAYWRIGHT_BROWSERS_PATH=$PLAYWRIGHT_BROWSERS_PATH" >> "$GITHUB_ENV"
+
       - name: Route engineering change
         if: env.HARNESS_TREE_IDENTICAL != '1'
         run: |

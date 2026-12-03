@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useContext, useEffect, useState } from 'react';
 import { EmptyState } from './EmptyState.js';
 import { LiveRegion } from './LiveRegion.js';
 import { ageBandPresentation } from '../utils/ageBand.js';
@@ -6,7 +6,7 @@ import { buildAnnouncementState } from '../utils/announcementState.js';
 import type { ScrapbookDraft } from '../utils/scrapbook.js';
 import { defaultSessionContext, type SessionContext } from '../utils/sessionContext.js';
 import { isStoryResult, type StoryPanel, type StoryResult } from '../utils/toolResult.js';
-import { useToolCall } from '../utils/useToolCall.js';
+import { ActivityTransport, useToolCall } from '../utils/useToolCall.js';
 import { isSpeechPlaybackAvailable, speakText, stopSpeaking } from '../utils/voicePlayback.js';
 
 interface ComicBoardProps {
@@ -64,6 +64,7 @@ export const ComicBoard = ({
   active = true,
   onSaveToScrapbook,
 }: ComicBoardProps) => {
+  const standalone = useContext(ActivityTransport) !== null;
   const presentation = ageBandPresentation(sessionContext.ageBand);
   const [theme, setTheme] = useState('A brave turtle shares snacks');
   const [panelCount, setPanelCount] = useState(presentation.defaultPanels);
@@ -132,6 +133,7 @@ export const ComicBoard = ({
   };
 
   const readAloud = () => {
+    if (standalone) return;
     if (speaking) {
       stopSpeaking();
       setSpeaking(false);
@@ -191,14 +193,14 @@ export const ComicBoard = ({
       {panels.length > 0 && (
         <>
           <div className="control-row story-actions">
-            <button
+            {!standalone && <button
               type="button"
               disabled={!isSpeechPlaybackAvailable()}
               aria-pressed={speaking}
               onClick={readAloud}
             >
               {speaking ? 'Stop reading' : 'Read to me'}
-            </button>
+            </button>}
             <button type="button" disabled={tool.loading || panels.length + CONTINUE_PANELS > 16} onClick={() => void handleContinue()}>
               {continuing ? 'Writing...' : 'What happens next?'}
             </button>

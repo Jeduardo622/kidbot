@@ -1,10 +1,10 @@
-import { useEffect, useRef, useState } from 'react';
+import { useContext, useEffect, useRef, useState } from 'react';
 import { LiveRegion } from './LiveRegion.js';
 import { buildAnnouncementState } from '../utils/announcementState.js';
 import { errorMessage } from '../utils/degradation.js';
 import { defaultSessionContext, type SessionContext } from '../utils/sessionContext.js';
 import { isVoiceResult, type Persona, type VoiceResult } from '../utils/toolResult.js';
-import { useToolCall } from '../utils/useToolCall.js';
+import { ActivityTransport, useToolCall } from '../utils/useToolCall.js';
 import {
   createVoiceCapture,
   isVoiceCaptureAvailable,
@@ -49,10 +49,11 @@ interface VoiceBarProps {
 }
 
 export const VoiceBar = ({ sessionContext = defaultSessionContext, active = true }: VoiceBarProps) => {
+  const standalone = useContext(ActivityTransport) !== null;
   const [persona, setPersona] = useState<Persona>('robot');
   const [text, setText] = useState('Tell me a cheerful space fact!');
   const [captureState, setCaptureState] = useState<CaptureState>(() =>
-    isVoiceCaptureAvailable() ? 'idle' : 'unsupported',
+    !standalone && isVoiceCaptureAvailable() ? 'idle' : 'unsupported',
   );
   const [transcript, setTranscript] = useState<TranscriptTurn[]>([]);
   const [lastReply, setLastReply] = useState<VoiceResult | undefined>();
@@ -83,7 +84,7 @@ export const VoiceBar = ({ sessionContext = defaultSessionContext, active = true
   useEffect(() => {
     if (!active) {
       cancel();
-      setCaptureState(isVoiceCaptureAvailable() ? 'idle' : 'unsupported');
+      setCaptureState(!standalone && isVoiceCaptureAvailable() ? 'idle' : 'unsupported');
       setCaptureMessage(undefined);
     }
     return () => {
@@ -94,9 +95,10 @@ export const VoiceBar = ({ sessionContext = defaultSessionContext, active = true
       stopSpeaking();
       setSpeaking(false);
     };
-  }, [active, cancel, sessionContext.ageBand, sessionContext.sessionId]);
+  }, [active, cancel, sessionContext.ageBand, sessionContext.sessionId, standalone]);
 
   const speak = (reply: string) => {
+    if (standalone) return;
     const started = speakText(reply, { persona, onEnd: () => setSpeaking(false) });
     setSpeaking(started);
   };
@@ -107,7 +109,7 @@ export const VoiceBar = ({ sessionContext = defaultSessionContext, active = true
   };
 
   const handleVoiceInput = () => {
-    if (!active || captureState === 'unsupported') {
+    if (standalone || !active || captureState === 'unsupported') {
       return;
     }
     if (captureState === 'listening') {
@@ -269,13 +271,13 @@ export const VoiceBar = ({ sessionContext = defaultSessionContext, active = true
         rows={2}
       />
       <div className="control-row voice-actions">
-        <button
+        {!standalone && <button
           type="button"
           onClick={handleVoiceInput}
           disabled={captureState === 'unsupported'}
         >
           {voiceInputLabel}
-        </button>
+        </button>}
         <button type="button" className="primary" onClick={() => void handleAsk()} disabled={tool.loading}>
           {tool.loading ? 'Thinking...' : 'Ask'}
         </button>
@@ -290,13 +292,13 @@ export const VoiceBar = ({ sessionContext = defaultSessionContext, active = true
           </button>
         )}
       </div>
-      {captureState === 'unsupported' && <p className="hint">{unsupportedMicMessage}</p>}
+      {!standalone && captureState === 'unsupported' && <p className="hint">{unsupportedMicMessage}</p>}
       {captureMessage && <p className="capture-status">{captureMessage}</p>}
       {captureError && <p className="error">{captureError}</p>}
       {tool.error && <p className="error">{tool.error}</p>}
       {tool.unavailable && <p className="degraded">{tool.unavailable}</p>}
       {blocked && <p className="blocked">{blocked}</p>}
-      {lastReply?.text && (
+      {!standalone && lastReply?.text && (
         <div className="response">
           <button
             type="button"
