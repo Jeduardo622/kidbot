@@ -22,6 +22,7 @@
     "express": "^4.19.2",
     "ioredis": "^5.4.1",
     "jose": "6.2.2",
+    "openid-client": "6.9.1",
     "pg": "8.23.1",
     "zod": "3.25.76",
     "zod-to-json-schema": "3.25.2"
