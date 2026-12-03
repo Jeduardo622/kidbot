@@ -475,14 +475,15 @@ test('a callback waiting on the authoritative account lock expires before sessio
       const action = kind === 'login' ? null : { action: 'identity.recovery-code', parts: [] };
       let pending;
       try {
-        const ready = Promise.withResolvers();
+        let markReady;
+        const ready = new Promise(resolve => { markReady = resolve; });
         pending = contender.ceremony('A', action, async () => {
           await gate.query('BEGIN');
           await gate.query('SELECT id FROM kidbot.parent_account FOR UPDATE');
-          ready.resolve();
+          markReady();
         });
         await Promise.race([
-          ready.promise,
+          ready,
           pending.then(() => {
             throw new Error('callback never reached its lock barrier');
           }),
