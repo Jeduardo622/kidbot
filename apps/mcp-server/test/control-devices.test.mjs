@@ -7,6 +7,32 @@ import {
   createControlDevice, prepareDeviceApproval, confirmPreparedDevice,
 } from './support/control-device-fixture.mjs';
 
+test('lost confirmation response can redeliver only the original live credentials for 30 seconds', async()=>{
+  await withControlDatabase(async({first,second})=>{
+    const family=await createControlFamily(first);
+    const prepared=await prepareDeviceApproval(first,family);
+    const key=randomUUID();
+    const issued=await confirmPreparedDevice(first,prepared,prepared.nowMs,key);
+    // The first DB transaction committed. Drop its response, then contact another instance.
+    const restored=await confirmPreparedDevice(second,prepared,prepared.nowMs+29999,key);
+    assert.ok(restored,'an identical request should recover the first issuance after response loss');
+    assert.ok(issued.device===restored.device && issued.session===restored.session,'retry must deliver identical handles');
+    assert.equal(issued.grantId,restored.grantId);
+    const {rows:[receipt]}=await first.query('SELECT envelope FROM kidbot.device_delivery WHERE grant_id=$1',[issued.grantId]);
+    assert.equal(receipt.envelope.split('.').length,5);
+    assert.ok(!receipt.envelope.includes(issued.device) && !receipt.envelope.includes(issued.session));
+    assert.equal(await confirmPreparedDevice(second,prepared,prepared.nowMs+29999,randomUUID()),null);
+    assert.equal(await confirmPreparedDevice(second,{...prepared,confirmationDigest:randomBytes(32)},prepared.nowMs+29999,key),null);
+    assert.equal(await confirmPreparedDevice(second,prepared,prepared.nowMs+30000,key),null);
+    const counts=await first.query('SELECT (SELECT count(*) FROM kidbot.device_grant)::int AS grants,(SELECT count(*) FROM kidbot.play_session)::int AS sessions');
+    assert.deepEqual(counts.rows[0],{grants:1,sessions:1});
+    await first.query('SELECT kidbot.withdraw_child_purpose($1,$2,$3,1,$4)',[family.parentId,family.childId,'core_play',prepared.nowMs+1]);
+    assert.equal(await confirmPreparedDevice(second,prepared,prepared.nowMs+2,key),null);
+    await first.query('SELECT kidbot.purge_device_delivery($1)',[prepared.nowMs+30000]);
+    assert.equal((await first.query('SELECT 1 FROM kidbot.device_delivery WHERE grant_id=$1',[issued.grantId])).rowCount,0);
+  });
+});
+
 test('two instances consuming one physical confirmation create one grant and session', async () => {
   await withControlDatabase(async ({ first, second }) => {
     const family = await createControlFamily(first);

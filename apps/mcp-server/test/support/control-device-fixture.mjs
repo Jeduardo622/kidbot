@@ -1,5 +1,6 @@
-import { randomBytes } from 'node:crypto';
-import { consumeApprovedDevice } from '../../src/auth/deviceGrants.ts';
+import { randomBytes, randomUUID } from 'node:crypto';
+import { confirmApprovedDevice } from '../../src/auth/deviceConfirmation.ts';
+const keys={digest:randomBytes(32),envelope:randomBytes(32)};
 
 // Stand in only for the authenticated parent approval in store-level tests.
 // The real final confirmation uses the durable transition and policy read.
@@ -40,11 +41,10 @@ export async function prepareDeviceApproval(pool, family, { nowMs = 100000, shar
   }
 }
 
-export function confirmPreparedDevice(pool, setup, nowMs = setup.nowMs) {
-  return consumeApprovedDevice(pool, {
-    bootstrapDigest: setup.bootstrapDigest, confirmationDigest: setup.confirmationDigest,
-    expectedVersion: 2, newDeviceDigest: randomBytes(32), newSessionDigest: randomBytes(32),
-  }, () => nowMs);
+export function confirmPreparedDevice(pool,setup,nowMs=setup.nowMs,key=randomUUID(),authorizeDelivery=async()=>{}) {
+  return confirmApprovedDevice({pool,keys,now:()=>nowMs,authorizeDelivery}, {
+    bootstrapDigest:setup.bootstrapDigest,confirmationDigest:setup.confirmationDigest,expectedVersion:2,requestKey:key,
+  });
 }
 
 export async function createControlDevice(pool, family, options) {

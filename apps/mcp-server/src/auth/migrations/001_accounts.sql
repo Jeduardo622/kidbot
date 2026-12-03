@@ -402,10 +402,11 @@ CREATE TRIGGER guard_binding BEFORE INSERT OR UPDATE ON kidbot.consent_binding
 CREATE FUNCTION kidbot.effective_child_consent(p_parent uuid,p_child uuid,p_purpose text,p_now bigint)
 RETURNS TABLE(receipt_id uuid,notice_id uuid,policy_version text,security_epoch bigint,effective_at_ms bigint,valid_until_ms bigint)
 LANGUAGE sql STABLE AS $$
-  SELECT r.receipt_id,r.notice_id,r.notice_id::text,b.security_epoch,b.effective_at_ms,r.valid_until_ms
+  SELECT r.receipt_id,r.notice_id,n.policy_version,b.security_epoch,b.effective_at_ms,r.valid_until_ms
   FROM kidbot.child_profile c
   JOIN kidbot.consent_binding b ON b.parent_id=c.parent_id AND b.child_id=c.id
   JOIN kidbot.current_account_receipts(p_parent,p_now) r ON r.receipt_id=b.receipt_id
+  JOIN kidbot.notice_version n ON n.id=r.notice_id
   WHERE c.parent_id=p_parent AND c.id=p_child AND c.state='active' AND b.purpose=p_purpose
     AND b.ended_at_ms IS NULL AND b.effective_at_ms <= p_now
     AND EXISTS (

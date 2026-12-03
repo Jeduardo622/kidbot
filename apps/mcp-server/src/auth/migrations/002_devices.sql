@@ -198,3 +198,28 @@ BEGIN
 END $$;
 CREATE TRIGGER validate_play_session BEFORE INSERT OR UPDATE ON kidbot.play_session
   FOR EACH ROW EXECUTE FUNCTION kidbot.guard_play_session();
+
+ALTER TABLE kidbot.device_grant ADD COLUMN credential_revision bigint NOT NULL DEFAULT 1 CHECK (credential_revision>0);
+-- The envelope exists only during the delivery retry interval. A spent
+-- credential fingerprint outlives it so a later reuse can revoke its family.
+CREATE TABLE kidbot.device_delivery (
+  kind text NOT NULL CHECK (kind IN ('activation','renewal')),
+  spent_digest bytea NOT NULL CHECK (octet_length(spent_digest)=32),
+  confirmation_digest bytea CHECK (octet_length(confirmation_digest)=32),
+  request_key uuid NOT NULL,
+  prior_version bigint NOT NULL CHECK (prior_version > 0),
+  grant_id uuid NOT NULL REFERENCES kidbot.device_grant(id),
+  session_id uuid NOT NULL REFERENCES kidbot.play_session(id),
+  retry_until_ms bigint NOT NULL,
+  forget_at_ms bigint NOT NULL CHECK (forget_at_ms >= retry_until_ms),
+  envelope text CHECK (octet_length(envelope) BETWEEN 1 AND 8192),
+  PRIMARY KEY (kind,spent_digest),
+  CHECK ((kind='activation')=(confirmation_digest IS NOT NULL))
+);
+CREATE INDEX device_delivery_expiry ON kidbot.device_delivery(forget_at_ms);
+CREATE INDEX device_envelope_expiry ON kidbot.device_delivery(retry_until_ms) WHERE envelope IS NOT NULL;
+
+CREATE FUNCTION kidbot.purge_device_delivery(now_ms bigint) RETURNS void LANGUAGE sql AS $$
+  UPDATE kidbot.device_delivery SET envelope=NULL WHERE envelope IS NOT NULL AND retry_until_ms <= now_ms;
+  DELETE FROM kidbot.device_delivery WHERE forget_at_ms <= now_ms;
+$$;

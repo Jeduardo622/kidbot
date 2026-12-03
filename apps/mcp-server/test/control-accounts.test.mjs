@@ -15,6 +15,8 @@ test('identity, receipt and child ownership remain bound across two connections'
     const other = await createControlParent(second);
     const { rows } = await effective(second,family.parentId,family.childId);
     assert.equal(rows[0].receipt_id,family.receiptId);
+    assert.equal(rows[0].notice_id,family.noticeId);
+    assert.equal(rows[0].policy_version,'fixture-policy-v1');
     assert.equal((await effective(second,other.parentId,family.childId)).rowCount,0);
     assert.equal((await effective(second,family.parentId,family.childId,'microphone_input')).rowCount,0);
     await assert.rejects(second.query('UPDATE kidbot.child_profile SET parent_id=$1 WHERE id=$2',
