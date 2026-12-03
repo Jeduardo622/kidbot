@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>Story studio · Kidbot</title>
+  <link rel="stylesheet" href="/style.css">
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+  <a href="#main" class="skip">Skip to main content</a>
+  <header class="masthead">
+    <div class="brand"><span class="book-mark" aria-hidden="true"></span>Kidbot</div>
+    <span class="edition">Private presenter demo</span>
+  </header>
+  <main id="main" tabindex="-1">
+    <div class="workspace" id="workspace">
+      <header class="cover">
+        <span class="ribbon" aria-hidden="true"></span>
+        <div>
+          <h1>Story <br>studio<span aria-hidden="true">.</span></h1>
+          <p>Write an opening, choose what the character tries, and read how it turns out.</p>
+        </div>
+      </header>
+      <div class="sheet">
+        <section id="lock" hidden aria-labelledby="unlock-title">
+          <h2 id="unlock-title" tabindex="-1">Open the studio</h2>
+          <p class="intro" id="code-hint">Enter the presenter code shown in the terminal that launched this demo.</p>
+          <form id="unlock-form" autocomplete="off">
+            <label for="code">Presenter code</label>
+            <input id="code" type="password" required autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="code-hint">
+            <button type="submit" class="primary">Unlock studio</button>
+          </form>
+        </section>
+        <section id="composer" hidden aria-labelledby="composer-title">
+          <h2 id="composer-title" tabindex="-1">Start a story</h2>
+          <p class="intro" id="theme-hint">Use an invented character and setting. Keep real names and personal details out of the story.</p>
+          <form id="story-form" autocomplete="off">
+            <fieldset>
+              <legend>Age band</legend>
+              <div class="age-options">
+                <label><input type="radio" name="ageBand" value="4-6"><span>4–6</span></label>
+                <label><input type="radio" name="ageBand" value="7-9" checked><span>7–9</span></label>
+                <label><input type="radio" name="ageBand" value="10-12"><span>10–12</span></label>
+              </div>
+            </fieldset>
+            <div class="idea-label">
+              <label for="theme">Story idea</label>
+              <button type="button" class="text-button" id="example">Use an example</button>
+            </div>
+            <textarea id="theme" name="theme" rows="3" minlength="3" maxlength="120" required aria-describedby="theme-hint"></textarea>
+            <button type="submit" class="primary">Write opening</button>
+          </form>
+        </section>
+        <noscript>This demo needs JavaScript to open a private presenter session.</noscript>
+      </div>
+    </div>
+    <article id="reader" hidden aria-label="Story">
+      <div class="reading-header">
+        <div>
+          <p class="reading-meta" id="reading-age"></p>
+          <h1 id="reading-title">Your story</h1>
+        </div>
+        <button type="button" class="secondary" id="restart">Start a new story</button>
+      </div>
+      <div id="opening"></div>
+      <section id="decision" aria-labelledby="decision-title">
+        <h2 id="decision-title">What happens next?</h2>
+        <div id="choices"></div>
+      </section>
+      <p id="selection" hidden></p>
+      <div id="ending"></div>
+    </article>
+    <div id="feedback">
+      <p role="status" id="status" aria-atomic="true"></p>
+      <p role="alert" id="error"></p>
+      <button type="button" class="secondary" id="reconnect" hidden>Check session</button>
+    </div>
+  </main>
+</body>
+</html>

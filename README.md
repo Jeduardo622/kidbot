@@ -13,6 +13,10 @@ The development commands below also describe the earlier widget prototype. Its P
 - Node.js 20+
 - pnpm 8.15.8 (the lockfile/CI version)
 
+## Private live story demo
+
+After installing dependencies, set `OPENAI_API_KEY` in the Git-ignored `apps/agent-service/.env` and run `pnpm run dev:story` from a local terminal. Open the loopback address it prints and enter the presenter code. Use an invented premise, select ages 4–6, 7–9, or 10–12, then choose one of two actions to finish a three-panel story. The presenter is for adult testing with fictional inputs. Each completed story uses two live text generations plus moderation. The process allows twelve writing attempts per launch, holds the current story in memory, and closes with Ctrl+C. The hosted services and family demo have separate entry points.
+
 ## Local prototype
 
 For synthetic local development, use a private loopback workspace with `NODE_ENV=development`, `KIDBOT_LOCAL_DEV=1` and `FALLBACK_WIDGET=1`. Install dependencies with `pnpm install --frozen-lockfile`, build the widget with `pnpm run build:widget`, then start the services with `pnpm run dev`. Use invented inputs and typed text. The Vite URL printed by the dev server opens the prototype. Hosted services refuse the local prototype mode.
