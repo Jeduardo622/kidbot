@@ -4,6 +4,7 @@ import { pathToFileURL } from "node:url";
 
 import {
   classifyPaths,
+  formatReviewRequirement,
   loadEngineeringPolicy,
   loadSpecialistRegistry,
   resolveScope,
@@ -51,6 +52,7 @@ function immutableClassification(source) {
     }))),
     commands: Object.freeze([...source.commands]),
     requiresHumanReview: source.requiresHumanReview,
+    soloMaintainerAlternative: source.soloMaintainerAlternative,
     specialists: Object.freeze(source.specialists.map((specialist) => Object.freeze({
       id: specialist.id,
       description: specialist.description,
@@ -135,7 +137,7 @@ export async function runCli({
     });
     const suffix = [
       `status: ${report.passed ? "passed" : `failed (${report.status})`}`,
-      `human review: ${report.requiresHumanReview ? "required" : "not required"}`,
+      ...formatReviewRequirement(report),
       "verification evidence only: no deployment, merge, or secret authorization granted",
       "",
     ];

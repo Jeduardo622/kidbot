@@ -3,6 +3,7 @@ import { pathToFileURL } from "node:url";
 
 import {
   classifyPaths,
+  formatReviewRequirement,
   loadEngineeringPolicy,
   loadSpecialistRegistry,
   resolveScope,
@@ -44,6 +45,7 @@ export function formatResult(result, { json = false } = {}) {
     matchedRuleIds: [...new Set(result.matches.flatMap((match) => match.rules))].sort(),
     commands: result.commands,
     requiresHumanReview: result.requiresHumanReview,
+    soloMaintainerAlternative: result.soloMaintainerAlternative,
     specialists: result.specialists,
   };
   if (json) return `${JSON.stringify(output, null, 2)}\n`;
@@ -52,7 +54,7 @@ export function formatResult(result, { json = false } = {}) {
     `paths: ${output.paths.join(", ")}`,
     `matched rules: ${output.matchedRuleIds.join(", ")}`,
     `commands: ${output.commands.length ? output.commands.join(", ") : "none"}`,
-    `human review: ${output.requiresHumanReview ? "required" : "not required"}`,
+    ...formatReviewRequirement(output),
     ...(output.specialists.length
       ? output.specialists.map((specialist) => `specialist: ${specialist.id} (${specialist.reasons.join(",")}) -> ${specialist.instructions}`)
       : ["specialists: none"]),

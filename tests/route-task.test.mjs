@@ -76,6 +76,7 @@ test("classifies explicit protected scope and emits stable JSON", async () => {
     matchedRuleIds: ["protected-engineering-surfaces", "standard-repository-content"],
     commands: ["pnpm run verify:local"],
     requiresHumanReview: true,
+    soloMaintainerAlternative: "independent technical review and passing required CI",
     specialists: [{
       id: "reviewer",
       description: "Review non-trivial protected changes for correctness and containment.",
@@ -97,11 +98,13 @@ test("classifies explicit review-only scope", async () => {
   assert.match(result.stdout, /paths: README\.md/);
   assert.match(result.stdout, /human review: not required/);
   assert.match(result.stdout, /specialists: none/);
+  assert.doesNotMatch(result.stdout, /solo-maintainer alternative/);
 });
 
 test("text output emits one stable line per specialist", async () => {
   const result = await runCli(["package.json"]);
   assert.equal(result.code, 0, result.stderr);
+  assert.match(result.stdout, /solo-maintainer alternative: independent technical review and passing required CI/);
   assert.match(result.stdout, /specialist: reviewer \(classification:protected\) -> \.agents\/specialists\/reviewer\.md/);
   assert.match(result.stdout, /specialist: tester \(path:package\.json\) -> \.agents\/specialists\/tester\.md/);
 });

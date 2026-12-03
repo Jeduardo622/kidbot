@@ -299,6 +299,13 @@ export async function resolveScope({ repoRoot, base, explicitPaths } = {}) {
   }
 }
 
+export function formatReviewRequirement(report) {
+  if (report.soloMaintainerAlternative) {
+    return ["human review: required by default", `solo-maintainer alternative: ${report.soloMaintainerAlternative} (see AGENTS.md)`];
+  }
+  return [`human review: ${report.requiresHumanReview ? "required" : "not required"}`];
+}
+
 export function classifyPaths({ repoRoot, paths, policy } = {}) {
   if (typeof repoRoot !== "string" || repoRoot.length === 0) throw new Error("repoRoot is required");
   validatePolicy(policy);
@@ -344,5 +351,6 @@ export function classifyPaths({ repoRoot, paths, policy } = {}) {
     matches,
     commands: [...policy.verification[classification]],
     requiresHumanReview,
+    soloMaintainerAlternative: classification === "protected" ? "independent technical review and passing required CI" : undefined,
   };
 }
